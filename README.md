@@ -117,6 +117,14 @@ firebase functions:list --project dev                      # expect 13 functions
   Firebase console.
 - Monitoring, alerts and backups are set up once per project with `ops/setup-operations.sh`.
 
+### Web app on Render (instead of Firebase Hosting)
+
+The backend always stays on Firebase (first two commands above). The web app can be served by
+Render as a static site from `render.yaml`: in Render choose **New → Blueprint**, pick this
+repository, and enter the `VITE_*` values from the Firebase web config when asked. Then add the
+Render address (for example `shortlyst.onrender.com`) to **Firebase console → Authentication →
+Settings → Authorized domains**, and to the API key's website restrictions if the key is restricted.
+
 ## Privacy
 
 Resumes, job descriptions and transcripts are sent to Google Gemini with the recruiter's own key;
