@@ -1,3 +1,7 @@
+/**
+ * Candidates in Firestore and resumes in Storage: live lists, create/update, stages, feedback,
+ * activity timeline, import and deletion (soft delete, then the deleteCandidate function).
+ */
 import {
   collection,
   deleteField,
@@ -59,6 +63,7 @@ export function subscribeToCandidates(uid, onChange, onError) {
   )
 }
 
+/** Live timeline of one candidate: the 25 newest entries, newest first. */
 export function subscribeToActivity(candidateId, onChange, onError) {
   return onSnapshot(
     query(collection(db, 'candidates', candidateId, 'activity'), orderBy('createdAt', 'desc'), limit(25)),
@@ -77,10 +82,12 @@ export function subscribeToActivity(candidateId, onChange, onError) {
   )
 }
 
+/** A new candidate document ID, generated before saving so the resume path can use it. */
 export function newCandidateId() {
   return doc(collection(db, 'candidates')).id
 }
 
+/** Creates a candidate at stage "Screening" and notes it on the timeline. */
 export async function createCandidate(user, candidateId, values) {
   await setDoc(candidateRef(candidateId), {
     ownerId: user.uid,
@@ -91,6 +98,7 @@ export async function createCandidate(user, candidateId, values) {
   logActivity(user, candidateId, 'created', 'Added to the pipeline at Screening')
 }
 
+/** Saves edited profile fields and notes it on the timeline. */
 export async function updateCandidate(user, candidateId, values) {
   await updateDoc(candidateRef(candidateId), {
     name: values.name,
@@ -112,6 +120,7 @@ export function logActivity(user, candidateId, type, text) {
   })
 }
 
+/** Moves one candidate to `stage`, with a timeline entry, in one batch. */
 export async function setCandidateStage(user, candidate, stage) {
   const batch = writeBatch(db)
   batch.update(candidateRef(candidate.id), { status: stage, updatedAt: serverTimestamp() })
@@ -119,6 +128,7 @@ export async function setCandidateStage(user, candidate, stage) {
   await batch.commit()
 }
 
+/** Moves several candidates to `stage`, with timeline entries. */
 export function setStageForMany(user, candidates, stage) {
   return commitInBatches(candidates, (batch, candidate) => {
     batch.update(candidateRef(candidate.id), { status: stage, updatedAt: serverTimestamp() })
@@ -126,6 +136,7 @@ export function setStageForMany(user, candidates, stage) {
   })
 }
 
+/** Adds a rating (0–5) and comment to a candidate's timeline and rating totals. */
 export async function saveFeedback(user, candidateId, rating, text) {
   const batch = writeBatch(db)
   batch.update(candidateRef(candidateId), {
@@ -140,6 +151,9 @@ export async function saveFeedback(user, candidateId, rating, text) {
 /**
  * Uploads a PDF resume to resumes/{uid}/{candidateId}-{timestamp}-{name} and points the candidate
  * at it. The previous file (from any older field format) is removed afterwards.
+ *
+ * Only the storage path is saved. A download link is fetched when the resume is opened
+ * (see openResume), so no long-lived link to a CV is ever stored in the database.
  */
 export async function uploadResume(user, candidateId, file, previousPath = '') {
   const path = resumeStoragePath(user.uid, candidateId, file.name)
@@ -147,12 +161,11 @@ export async function uploadResume(user, candidateId, file, previousPath = '') {
   await uploadBytes(fileRef, file, { contentType: 'application/pdf' })
 
   try {
-    const resumeUrl = await getDownloadURL(fileRef)
     await updateDoc(candidateRef(candidateId), {
       resumePath: path,
-      resumeUrl,
       resumeName: file.name.slice(0, 255),
-      resume: deleteField(), // legacy field; resumePath is now authoritative
+      resume: deleteField(), // legacy fields; resumePath is now authoritative
+      resumeUrl: deleteField(),
       updatedAt: serverTimestamp(),
     })
   } catch (error) {
@@ -170,6 +183,29 @@ export async function uploadResume(user, candidateId, file, previousPath = '') {
   return path
 }
 
+/**
+ * Opens a resume in a new tab. The tab is opened straight away (so pop-up blockers allow it) and
+ * pointed at a download link fetched now, which the Storage rules only give to the file's owner.
+ *
+ * @param {string} resumePath Storage path, `resumes/{uid}/…`.
+ * @throws when the link cannot be fetched; the empty tab is closed first.
+ */
+export async function openResume(resumePath) {
+  const tab = window.open('', '_blank')
+  try {
+    const url = await getDownloadURL(ref(storage, resumePath))
+    if (tab) {
+      tab.opener = null
+      tab.location.href = url
+    } else {
+      window.location.assign(url)
+    }
+  } catch (error) {
+    tab?.close()
+    throw error
+  }
+}
+
 /** Hides candidates immediately; the server deletes them for good after the undo window. */
 export function softDeleteCandidates(candidates) {
   return commitInBatches(candidates, (batch, candidate) => {
@@ -177,6 +213,7 @@ export function softDeleteCandidates(candidates) {
   })
 }
 
+/** Undoes a soft delete within the undo window. */
 export function restoreCandidates(candidates) {
   return commitInBatches(candidates, (batch, candidate) => {
     batch.update(candidateRef(candidate.id), { deletedAt: deleteField() })
@@ -190,6 +227,7 @@ export async function purgeCandidates(candidateIds) {
   if (failed.length) console.warn(`${failed.length} candidate deletion(s) will be finished by the nightly clean-up.`)
 }
 
+/** Creates candidates from imported CSV rows, in batches. */
 export function importCandidates(user, items) {
   return commitInBatches(items, (batch, item) => {
     batch.set(doc(collection(db, 'candidates')), {

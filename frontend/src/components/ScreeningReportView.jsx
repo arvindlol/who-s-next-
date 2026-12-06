@@ -1,8 +1,4 @@
-import { scoreTone } from '../utils/format.js'
-
-export function resultScore(result) {
-  return Number(result?.matchScore ?? result?.score ?? 0)
-}
+import { resultScore, scoreTone } from '../utils/format.js'
 
 function List({ items, empty }) {
   return Array.isArray(items) && items.length > 0

@@ -1,6 +1,6 @@
 'use strict'
 
-// Who's Next — Cloud Functions entry point.
+// Shortlyst — Cloud Functions entry point.
 // Business logic lives in src/: pure modules in src/lib (unit-tested with `npm test`),
 // Firebase-dependent services in src/services, and callable handlers in src/handlers.
 
@@ -13,7 +13,7 @@ const {
   approveInterviewPlan,
 } = require('./src/handlers/interviews')
 const { submitTranscript, generateFinalReport, saveHiringDecision } = require('./src/handlers/reports')
-const { deleteCandidate, deleteJob, deleteAccount, purgeDeletedCandidates } = require('./src/handlers/deletion')
+const { deleteCandidate, deleteJob, deleteAccount, nightlyCleanup } = require('./src/handlers/deletion')
 
 module.exports = {
   validateGeminiKey,
@@ -28,5 +28,5 @@ module.exports = {
   deleteCandidate,
   deleteJob,
   deleteAccount,
-  purgeDeletedCandidates,
+  nightlyCleanup,
 }

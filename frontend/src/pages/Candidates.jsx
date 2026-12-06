@@ -1,7 +1,11 @@
+/**
+ * Candidates page: list and board views, add/edit/import/export, stages, ratings, timeline and
+ * deletion with undo.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { useToasts } from '../hooks/useToasts.js'
 import { CANDIDATE_STAGES } from '../constants/statuses.js'
 import {
@@ -44,7 +48,6 @@ const MAX_IMPORT_SIZE = 5 * 1024 * 1024
 const MAX_IMPORT_ROWS = 1000
 const PAGE_SIZE = 50
 const UNDO_WINDOW_MS = 8000
-const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 
 function isTyping(target) {
   const tag = target?.tagName
@@ -65,6 +68,7 @@ function safeReturnTo(value) {
   return typeof value === 'string' && value.startsWith('/screening') && !value.startsWith('//') ? value : ''
 }
 
+/** Route /candidates. Links: `?new=true&returnTo=…` opens the add form; `?candidateId=…` opens a profile. */
 export default function Candidates() {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -280,33 +284,6 @@ export default function Candidates() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [notice, deleteTargets, deleting, form, selectedId, dialogOpen, closeForm, openAddForm])
-
-  useEffect(() => {
-    if (!dialogOpen) return undefined
-    function onTab(event) {
-      if (event.key !== 'Tab') return
-      const dialogs = document.querySelectorAll('[role="dialog"],[role="alertdialog"]')
-      const top = dialogs[dialogs.length - 1]
-      if (!top) return
-      const focusable = [...top.querySelectorAll(FOCUSABLE)].filter(element => element.offsetParent !== null)
-      if (!focusable.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      const active = document.activeElement
-      if (!top.contains(active)) {
-        event.preventDefault()
-        first.focus()
-      } else if (event.shiftKey && active === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    window.addEventListener('keydown', onTab)
-    return () => window.removeEventListener('keydown', onTab)
-  }, [dialogOpen])
 
   // ---------- add / edit ----------
   const validateForm = useCallback((values, file) => {
@@ -525,6 +502,15 @@ export default function Candidates() {
     pushToast('success', `Exported ${plural(list.length, 'candidate')}`, { duration: 2500 })
   }
 
+  /** Downloads a CSV with the columns Import CSV understands and two fictional example rows. */
+  function downloadSampleCsv() {
+    downloadCsv('candidates-sample.csv', [
+      ['Name', 'Email', 'Role', 'Phone', 'Skills', 'Notes'],
+      ['Alex Morgan', 'alex.morgan@example.com', 'Backend Engineer', '07700 900123', 'Node.js, TypeScript, PostgreSQL', 'Referred by the platform team'],
+      ['Priya Nair', 'priya.nair@example.com', 'Software Developer', '07700 900456', 'React, TypeScript', ''],
+    ])
+  }
+
   async function handleImportFile(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -624,6 +610,9 @@ export default function Candidates() {
         <div className="cand-head__actions">
           <button type="button" className="btn" onClick={() => importInputRef.current?.click()} disabled={importing} title="Add many candidates from a CSV file (Name, Email, Role, Phone, Skills, Notes)">
             {importing ? 'Importing…' : 'Import CSV'}
+          </button>
+          <button type="button" className="btn" onClick={downloadSampleCsv} title="Download a sample CSV showing the columns Import CSV expects. Name and Email are required.">
+            Sample CSV
           </button>
           <button type="button" className="btn" onClick={() => exportCandidates(filteredCandidates)} disabled={filteredCandidates.length === 0} title="Download the candidates shown as a CSV file">
             Export CSV

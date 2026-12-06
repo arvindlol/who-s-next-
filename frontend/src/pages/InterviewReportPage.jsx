@@ -1,18 +1,24 @@
+/**
+ * Final interview report: scores, evidence, AI suggestion, and the recruiter’s decision.
+ */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { DECISIONS, INTERVIEW_STATUS, interviewStatusKey } from '../constants/statuses.js'
 import {
   generateFinalReport,
   interviewErrorMessage,
   saveHiringDecision,
+  startNextRound,
   subscribeToInterview,
   subscribeToReport,
   subscribeToTranscript,
 } from '../services/interviews.js'
 import { formatDate, formatDateTime } from '../utils/format.js'
+import { useGenerationState } from '../hooks/useGenerationState.js'
 import './report.css'
+import DialogCard from '../components/DialogCard.jsx'
 
 const barClass = score => (score >= 4 ? 'is-strong' : 'is-mid')
 
@@ -40,7 +46,7 @@ function TranscriptModal({ title, subtitle, transcript, onClose }) {
 
   return (
     <div className="rp-modal" onMouseDown={event => event.target === event.currentTarget && onClose()}>
-      <section className="rp-modal__card" role="dialog" aria-modal="true" aria-labelledby="rp-tr-title">
+      <DialogCard className="rp-modal__card" aria-labelledby="rp-tr-title">
         <div className="rp-modal__head">
           <div>
             <h2 id="rp-tr-title" className="rp-h2">{title}</h2>
@@ -56,7 +62,19 @@ function TranscriptModal({ title, subtitle, transcript, onClose }) {
             </div>
           ))}
         </div>
-      </section>
+      </DialogCard>
+    </div>
+  )
+}
+
+/** Bottom message: info hides itself after a few seconds; errors stay until dismissed. */
+function Toast({ toast, onDismiss }) {
+  if (!toast) return null
+  const isError = toast.type === 'error'
+  return (
+    <div className={`rp-toast${isError ? ' rp-toast--error' : ''}`} role={isError ? 'alert' : 'status'} aria-live={isError ? 'assertive' : 'polite'}>
+      {toast.text}
+      {isError && <button type="button" className="rp-toast__close" onClick={onDismiss} aria-label="Dismiss message">×</button>}
     </div>
   )
 }
@@ -69,8 +87,10 @@ function Shell({ children }) {
   )
 }
 
+/** Route /interviews/:interviewId/report. */
 export default function InterviewReportPage() {
   const { interviewId } = useParams()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const [interview, setInterview] = useState(null)
   const [report, setReport] = useState(undefined)
@@ -83,7 +103,10 @@ export default function InterviewReportPage() {
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [showTranscript, setShowTranscript] = useState(false)
-  const [toast, setToast] = useState('')
+  // `{ type: 'info' | 'error', text }`. Info messages hide themselves; errors stay until dismissed.
+  const [toast, setToast] = useState(null)
+  const [startingRound, setStartingRound] = useState(false)
+  const reportGeneration = useGenerationState(interview?.reportGeneration)
 
   useEffect(() => {
     if (!user?.uid || !interviewId) return undefined
@@ -113,8 +136,8 @@ export default function InterviewReportPage() {
   }, [report, formReady])
 
   useEffect(() => {
-    if (!toast) return undefined
-    const timer = setTimeout(() => setToast(''), 2800)
+    if (!toast || toast.type === 'error') return undefined
+    const timer = setTimeout(() => setToast(null), 2800)
     return () => clearTimeout(timer)
   }, [toast])
 
@@ -122,9 +145,9 @@ export default function InterviewReportPage() {
     const url = window.location.href
     try {
       await navigator.clipboard.writeText(url)
-      setToast('Link copied — only you can open it while signed in')
+      setToast({ type: 'info', text: 'Link copied — only you can open it while signed in' })
     } catch {
-      setToast('Could not copy the link')
+      setToast({ type: 'error', text: 'Could not copy the link' })
     }
   }, [])
 
@@ -156,13 +179,13 @@ export default function InterviewReportPage() {
 
   if (!report) {
     const canGenerate = status === INTERVIEW_STATUS.TRANSCRIPT_SUBMITTED
-    const running = generating || interview.reportGeneration?.status === 'running'
+    const running = generating || reportGeneration.state === 'running'
     const generate = async () => {
       setGenerating(true)
       try {
         await generateFinalReport(interviewId)
       } catch (error) {
-        setToast(interviewErrorMessage(error, 'The report could not be generated.'))
+        setToast({ type: 'error', text: interviewErrorMessage(error, 'The report could not be generated.') })
       } finally {
         setGenerating(false)
       }
@@ -171,14 +194,20 @@ export default function InterviewReportPage() {
       <Shell>
         <div className="workflow-notice" role="note">
           <b>No final report yet</b>
-          <span>{canGenerate ? 'The transcript is saved. Generate the report to see scores and evidence.' : 'Add the interview transcript first.'}</span>
-          {canGenerate ? (
+          <span>{running
+            ? 'The transcript is saved and the report is being generated.'
+            : canGenerate
+              ? (reportGeneration.state === 'failed'
+                ? `The last attempt failed: ${reportGeneration.message}`
+                : 'The transcript is saved. Generate the report to see scores and evidence.')
+              : 'Add the interview transcript first.'}</span>
+          {canGenerate || running ? (
             <button type="button" className="btn btn--small btn--primary" onClick={generate} disabled={running}>{running ? 'Generating…' : 'Generate report'}</button>
           ) : (
             <Link className="btn btn--small" to={`/interviews/${interviewId}/transcript`}>Add transcript</Link>
           )}
         </div>
-        {toast && <div className="rp-toast" role="status" aria-live="polite">{toast}</div>}
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
       </Shell>
     )
   }
@@ -189,14 +218,26 @@ export default function InterviewReportPage() {
   const notAsked = report.questions.filter(question => !question.asked)
   const scoredAreas = report.areaScores.filter(area => area.score !== null)
 
+  const handleNextRound = async () => {
+    if (startingRound) return
+    setStartingRound(true)
+    try {
+      const { interviewId: nextId } = await startNextRound(interviewId)
+      navigate(`/interviews/${nextId}/plan`)
+    } catch (error) {
+      setToast({ type: 'error', text: interviewErrorMessage(error, 'The next round could not be started. Please try again.') })
+      setStartingRound(false)
+    }
+  }
+
   const handleSave = async () => {
     if (!decision || saving) return
     setSaving(true)
     try {
       await saveHiringDecision(interviewId, decision, reason.trim())
-      setToast('Decision saved')
+      setToast({ type: 'info', text: 'Decision saved' })
     } catch (error) {
-      setToast(interviewErrorMessage(error, 'Could not save the decision. Please try again.'))
+      setToast({ type: 'error', text: interviewErrorMessage(error, 'Could not save the decision. Please try again.') })
     } finally {
       setSaving(false)
     }
@@ -238,6 +279,11 @@ export default function InterviewReportPage() {
           <span className="rp-kpi__label">AI suggestion <em className="rp-badge">Advisory</em></span>
           <span className="rp-kpi__mid rp-text-mint">{report.suggestion.label}</span>
           <span className="rp-kpi__note">{report.suggestion.note}</span>
+          {report.suggestion.mismatch && (
+            <span className="rp-kpi__note rp-text-amber" role="note">
+              The scores alone point to “{report.suggestion.scoreLabel}”. Check the evidence before deciding.
+            </span>
+          )}
         </div>
         <div className="rp-card rp-kpi">
           <span className="rp-kpi__label">Plan coverage</span>
@@ -260,8 +306,8 @@ export default function InterviewReportPage() {
         <div className="rp-card rp-pad rp-scores">
           <h2 className="rp-h2">Scores by area</h2>
           <ul className="rp-score-list">
-            {report.areaScores.map(area => (
-              <li key={area.area} className="rp-score">
+            {report.areaScores.map((area, index) => (
+              <li key={`${area.area}-${index}`} className="rp-score">
                 <div className="rp-score__row">
                   <span>{area.area}</span>
                   {area.score == null ? <span className="rp-score__na">Not covered</span> : <span className="rp-score__val">{area.score} / 5</span>}
@@ -278,8 +324,8 @@ export default function InterviewReportPage() {
         <div className="rp-stack">
           <div className="rp-card rp-pad">
             <h2 className="rp-h2 rp-text-mint">Strengths</h2>
-            {report.strengths.length === 0 ? <p className="rp-sub">No specific strengths were identified.</p> : report.strengths.map(item => (
-              <article key={item.title} className="rp-item">
+            {report.strengths.length === 0 ? <p className="rp-sub">No specific strengths were identified.</p> : report.strengths.map((item, index) => (
+              <article key={index} className="rp-item">
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
                 {item.quote && <blockquote className="rp-quote">“{item.quote}” {item.questionNumber && <span>Q{item.questionNumber}</span>}</blockquote>}
@@ -288,8 +334,8 @@ export default function InterviewReportPage() {
           </div>
           <div className="rp-card rp-pad rp-card--warn">
             <h2 className="rp-h2 rp-text-amber">Concerns &amp; follow-ups</h2>
-            {report.concerns.length === 0 ? <p className="rp-sub">No specific concerns were identified.</p> : report.concerns.map(item => (
-              <article key={item.title} className="rp-item">
+            {report.concerns.length === 0 ? <p className="rp-sub">No specific concerns were identified.</p> : report.concerns.map((item, index) => (
+              <article key={index} className="rp-item">
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
                 {item.followUpQuestion && <p className="rp-ask">Ask: “{item.followUpQuestion}”</p>}
@@ -326,7 +372,9 @@ export default function InterviewReportPage() {
             </tbody>
           </table>
         </div>
-        <p className="rp-scale">n/s = asked but not scorable. Quotes are shown only when they match the transcript word for word.</p>
+        <p className="rp-scale">
+          n/s = asked but not scorable. Quotes are shown only when they match {report.quotesCheckedAgainst === 'candidate' ? 'the candidate’s own words in the transcript' : 'the transcript'} word for word.
+        </p>
       </section>
 
       <section className="rp-card rp-card--decision rp-pad rp-no-print">
@@ -353,8 +401,13 @@ export default function InterviewReportPage() {
           {saved && <span className="rp-saved-note">Saved {formatDateTime(saved.decidedAt)} by {saved.decidedByName || 'you'}</span>}
         </div>
 
-        {decision === 'another' && saved?.value === 'another' && (
-          <p className="rp-sub">To plan the next round, open the candidate’s screening and choose “Advance to interview” again.</p>
+        {saved?.value === 'another' && decision === 'another' && (
+          <div className="rp-save-row">
+            <button type="button" className="rp-save" onClick={handleNextRound} disabled={startingRound}>
+              {startingRound ? 'Starting…' : `Plan round ${(report.round || 1) + 1}`}
+            </button>
+            <span className="rp-saved-note">Starts a new plan, transcript and report for the next interview, using this round’s settings.</span>
+          </div>
         )}
 
         {Array.isArray(report.decisionHistory) && report.decisionHistory.length > 1 && (
@@ -380,7 +433,7 @@ export default function InterviewReportPage() {
           onClose={() => setShowTranscript(false)}
         />
       )}
-      {toast && <div className="rp-toast" role="status" aria-live="polite">{toast}</div>}
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </Shell>
   )
 }

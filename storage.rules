@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Who's Next — Storage security rules.
+// Shortlyst — Storage security rules.
 // Only PDFs up to 10 MB can be uploaded, because screening and interview planning read PDFs only.
 // Existing non-PDF files can still be read and deleted by their owner.
 

@@ -1,11 +1,16 @@
+/**
+ * Profile page: account details, password change, Gemini API key and account deletion.
+ */
 import { useEffect, useState } from 'react'
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth'
 import AppLayout from '../components/AppLayout.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
-import { MIN_PASSWORD_LENGTH, useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
+import { MIN_PASSWORD_LENGTH } from '../authErrors.js'
 import { api } from '../services/api.js'
 import { callableErrorMessage } from '../services/errorMessages.js'
 import { getInitials } from '../utils/format.js'
+import DialogCard from '../components/DialogCard.jsx'
 
 function keyErrorFeedback(error) {
   const code = String(error?.code || '').replace(/^functions\//, '')
@@ -15,14 +20,16 @@ function keyErrorFeedback(error) {
   return { status, message: callableErrorMessage(error, 'The secure API-key service could not be reached. Please try again.') }
 }
 
-function passwordErrorMessage(code) {
+/** Message for a Firebase Auth error when re-checking a password (`subject` names the field). */
+function passwordErrorMessage(code, subject = 'current password') {
   switch (code) {
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
     case 'auth/user-not-found':
-      return 'Incorrect current password. Please try again.'
+      return `Incorrect ${subject}. Please try again.`
     case 'auth/weak-password':
-      return `New password is too weak. Use at least ${MIN_PASSWORD_LENGTH} characters.`
+    case 'auth/password-does-not-meet-requirements':
+      return `New password is too weak. Use at least ${MIN_PASSWORD_LENGTH} characters, including letters and numbers.`
     case 'auth/network-request-failed':
       return 'Network error. Please check your connection and try again.'
     case 'auth/too-many-requests':
@@ -58,7 +65,7 @@ function ChangePasswordModal({ user, onClose, onSuccess }) {
 
   return (
     <div className="modal" onMouseDown={event => event.target === event.currentTarget && !busy && onClose()}>
-      <div className="modal__card glass glass--strong" role="dialog" aria-modal="true" aria-labelledby="change-password-title">
+      <DialogCard as="div" className="modal__card glass glass--strong" aria-labelledby="change-password-title">
         <h3 id="change-password-title">Change password</h3>
         <form className="auth__form" onSubmit={submit} noValidate>
           <PasswordInput id="current-password" label="Current password" revealLabel="current password" value={fields.current} onChange={set('current')} autoComplete="current-password" />
@@ -70,13 +77,19 @@ function ChangePasswordModal({ user, onClose, onSuccess }) {
             <button type="submit" className="btn btn--primary" disabled={busy}>{busy ? 'One moment…' : 'Change password'}</button>
           </div>
         </form>
-      </div>
+      </DialogCard>
     </div>
   )
 }
 
+/**
+ * Account deletion. The password is checked again first: the server only accepts a sign-in from
+ * the last few minutes for this action, so an unattended open session cannot delete the account.
+ */
 function DeleteAccountModal({ onClose, onDeleted }) {
+  const { user } = useAuth()
   const [confirmText, setConfirmText] = useState('')
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -84,6 +97,13 @@ function DeleteAccountModal({ onClose, onDeleted }) {
     event.preventDefault()
     setBusy(true)
     setError('')
+    try {
+      await reauthenticateWithCredential(user.raw, EmailAuthProvider.credential(user.email, password))
+    } catch (err) {
+      setError(passwordErrorMessage(err?.code, 'password'))
+      setBusy(false)
+      return
+    }
     try {
       await api.deleteAccount({ confirm: confirmText })
       onDeleted()
@@ -95,7 +115,7 @@ function DeleteAccountModal({ onClose, onDeleted }) {
 
   return (
     <div className="modal" onMouseDown={event => event.target === event.currentTarget && !busy && onClose()}>
-      <div className="modal__card glass glass--strong" role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title">
+      <DialogCard as="div" className="modal__card glass glass--strong" role="alertdialog" aria-labelledby="delete-account-title">
         <h3 id="delete-account-title">Delete your account</h3>
         <p>This permanently deletes your account and everything in it: jobs, candidates, resumes, screenings, interview plans, transcripts, reports and your saved Gemini key. This cannot be undone.</p>
         <form className="auth__form" onSubmit={submit} noValidate>
@@ -103,17 +123,90 @@ function DeleteAccountModal({ onClose, onDeleted }) {
             <label htmlFor="delete-confirm">Type DELETE to confirm</label>
             <input id="delete-confirm" value={confirmText} onChange={event => setConfirmText(event.target.value)} autoComplete="off" />
           </div>
+          <PasswordInput id="delete-password" label="Your password" revealLabel="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" />
           <div className="field"><span className="hint" role="alert">{error}</span></div>
           <div className="modal__actions">
             <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-            <button type="submit" className="btn btn--danger" disabled={busy || confirmText !== 'DELETE'}>{busy ? 'Deleting everything…' : 'Delete my account'}</button>
+            <button type="submit" className="btn btn--danger" disabled={busy || confirmText !== 'DELETE' || !password}>{busy ? 'Deleting everything…' : 'Delete my account'}</button>
           </div>
         </form>
-      </div>
+      </DialogCard>
     </div>
   )
 }
 
+/**
+ * Email verification status with the actions around it. Screening, plans, reports and saving a
+ * Gemini key are refused by the server until the address is verified.
+ */
+function EmailVerificationSection() {
+  const { user, resendVerification, refreshVerification } = useAuth()
+  const [busy, setBusy] = useState('')
+  const [note, setNote] = useState({ tone: '', text: '' })
+
+  const run = async (action, work) => {
+    setBusy(action)
+    setNote({ tone: '', text: '' })
+    try {
+      setNote(await work())
+    } catch (error) {
+      setNote({
+        tone: 'invalid',
+        text: error?.code === 'auth/too-many-requests'
+          ? 'Too many attempts. Please wait a few minutes and try again.'
+          : 'That didn’t work. Check your connection and try again.',
+      })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const check = () => run('check', async () => (await refreshVerification()
+    ? { tone: 'saved', text: 'Your email address is verified. All AI features are available.' }
+    : { tone: 'invalid', text: 'Not verified yet. Open the link in the email we sent you, then check again.' }))
+
+  const resend = () => run('resend', async () => {
+    await resendVerification()
+    return { tone: 'saved', text: `A new verification link was sent to ${user.email}. Check your spam folder if it doesn’t arrive.` }
+  })
+
+  return (
+    <section className="profile__section">
+      <h3>Email verification</h3>
+      <div className="profile__password-row">
+        <div className="profile__field" style={{ flex: 1 }}>
+          <label>Status</label>
+          <div className="profile__value">
+            <span className={`profile__api-connection ${user.emailVerified ? 'profile__api-connection--ready' : ''}`}>
+              <i aria-hidden="true" />{user.emailVerified ? 'Verified' : 'Not verified'}
+            </span>
+          </div>
+        </div>
+        <div className="profile__api-saved-actions">
+          <button type="button" className="btn" onClick={check} disabled={Boolean(busy)}>
+            {busy === 'check' ? 'Checking…' : 'Check again'}
+          </button>
+          {!user.emailVerified && (
+            <button type="button" className="btn btn--primary" onClick={resend} disabled={Boolean(busy)}>
+              {busy === 'resend' ? 'Sending…' : 'Resend link'}
+            </button>
+          )}
+        </div>
+      </div>
+      {!user.emailVerified && !note.text && (
+        <p className="profile__api-preview-note">Screening, interview plans, reports and saving your Gemini key need a verified email address.</p>
+      )}
+      {note.text && (
+        <div className={`profile__api-status profile__api-status--${note.tone}`} role="status">
+          <span aria-hidden="true">{note.tone === 'invalid' ? '!' : '✓'}</span>
+          {note.text}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Route /profile. */
 export default function ProfilePage() {
   const { user, signOut } = useAuth()
   const [notice, setNotice] = useState('')
@@ -209,6 +302,8 @@ export default function ProfilePage() {
             <div className="profile__field"><label>Email address</label><div className="profile__value">{user.email}</div></div>
           </section>
 
+          <EmailVerificationSection />
+
           <section className="profile__section">
             <h3>Password</h3>
             <div className="profile__password-row">
@@ -231,7 +326,7 @@ export default function ProfilePage() {
             <span className="profile__api-badge" aria-hidden="true">✦</span>
             <div>
               <h4>Connect Gemini API</h4>
-              <p>Who’s Next uses your own Gemini API key for screening, interview plans and final reports.</p>
+              <p>Shortlyst uses your own Gemini API key for screening, interview plans and final reports.</p>
             </div>
           </div>
           <ol className="profile__api-steps">

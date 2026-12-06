@@ -33,6 +33,28 @@ function failureCategory(httpStatus, providerMessage = '') {
   return 'unexpected_provider_error'
 }
 
+/**
+ * How long the provider asks us to wait before retrying, in milliseconds (0 when it does not say).
+ * Reads the HTTP `Retry-After` header (seconds or a date) and Google's `RetryInfo.retryDelay`
+ * (for example "13s" or "1.5s") from the error details.
+ *
+ * @param {string|null} header Value of the Retry-After header.
+ * @param {object[]} details `error.details` from the response body.
+ * @param {number} [nowMs] Current time, for tests.
+ * @returns {number}
+ */
+function parseRetryAfter(header, details = [], nowMs = Date.now()) {
+  const retryInfo = details.find(detail => typeof detail?.retryDelay === 'string')
+  const fromDetails = retryInfo ? Number.parseFloat(retryInfo.retryDelay) * 1000 : 0
+  if (Number.isFinite(fromDetails) && fromDetails > 0) return Math.round(fromDetails)
+
+  const text = String(header || '').trim()
+  if (!text) return 0
+  if (/^\d+(\.\d+)?$/.test(text)) return Math.round(Number(text) * 1000)
+  const date = Date.parse(text)
+  return Number.isFinite(date) ? Math.max(0, date - nowMs) : 0
+}
+
 /** Reads a failed HTTP response into a diagnostic record (no secrets, no raw text). */
 async function readFailure(response) {
   let body = null
@@ -53,6 +75,7 @@ async function readFailure(response) {
     providerReason: details.map(detail => diagnosticToken(detail?.reason)).find(Boolean) || null,
     category: failureCategory(response.status, providerMessage),
     safeMessage: safeGeminiMessage(providerMessage),
+    retryAfterMs: parseRetryAfter(response.headers?.get?.('retry-after') ?? null, details),
   }
 }
 
@@ -97,4 +120,4 @@ function geminiError(failure, operation, attempts = 1, diagnosticId = null) {
   return new AppError('internal', `Gemini returned an unexpected error while preparing the ${label}.`, details)
 }
 
-module.exports = { readFailure, geminiError, failureCategory, safeGeminiMessage }
+module.exports = { readFailure, geminiError, failureCategory, safeGeminiMessage, parseRetryAfter }

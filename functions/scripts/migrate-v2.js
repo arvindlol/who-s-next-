@@ -1,30 +1,34 @@
 'use strict'
 
 /**
- * One-off data migration to the unified data model (run once after deploying this version).
+ * Data migration to the current data model. Safe to run more than once: documents that are
+ * already up to date are left alone. Run it after deploying the functions and BEFORE deploying the
+ * web app, because the web app no longer reads the older formats.
  *
  *   cd functions
- *   set GOOGLE_APPLICATION_CREDENTIALS=path\to\service-account.json
+ *   set GOOGLE_APPLICATION_CREDENTIALS=path\to\service-account.json     (Windows; `export` on macOS/Linux)
  *   node scripts/migrate-v2.js --project <project-id>            # dry run: prints what would change
  *   node scripts/migrate-v2.js --project <project-id> --apply    # writes the changes
  *
  * Optional: set GEMINI_KEY_ENCRYPTION_KEY (same base64 value as the Secret Manager secret) to also
- * re-encrypt version-1 Gemini keys as version 2. Without it, keys are upgraded lazily on next use.
+ * re-encrypt version-1 Gemini keys as version 2. Without it, keys are upgraded on next use.
  *
- * What it does:
- *  - candidates: resumePath/resumeUrl/resumeName from the legacy `resume` field, skills as an array,
+ * What it changes (rules in src/lib/migrations.js, covered by test/migrations.test.js):
+ *  - candidates: one resume field (`resumePath`), stored download links removed, skills as a list,
  *    stage names normalised (e.g. "Interview ready" → "Interview Ready", "Selected" → "Hired").
- *  - interviews: legacy status names mapped, `round` added.
+ *  - interviews: older status names and decision labels converted, `round` added.
+ *  - interviewTranscripts: `interviewerNotes` → `notes`, `removeContactDetails` → `redacted`.
+ *  - interviewReports: older nested reports flattened, `humanDecision` → `decision`, and every
+ *    report gets the `generatedAt` the Reports list sorts by.
  *  - screeningReports: missing `status` set to "completed".
  *  - jobs: ready jobs whose file is not a PDF are flagged with fileIssue = "not_pdf".
  */
 
 const { initializeApp } = require('firebase-admin/app')
-const { getFirestore, FieldValue } = require('firebase-admin/firestore')
-const { candidateResumePath, displayFileName, storagePathFromValue } = require('../src/lib/storagePaths')
-const { normalizeCandidateStage } = require('../src/lib/statuses')
-const { uniqueTextItems } = require('../src/lib/text')
+const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore')
+const { storagePathFromValue } = require('../src/lib/storagePaths')
 const { parseMasterKey, encryptSecret, decryptSecret } = require('../src/lib/crypto')
+const migrations = require('../src/lib/migrations')
 
 const args = process.argv.slice(2)
 const apply = args.includes('--apply')
@@ -39,20 +43,27 @@ if (!projectId) {
 initializeApp({ projectId })
 const db = getFirestore()
 
-const LEGACY_INTERVIEW_STATUSES = {
-  draft: 'plan_needed',
-  approved: 'plan_approved',
-  scheduled: 'plan_approved',
-  invited: 'plan_approved',
-  in_progress: 'plan_approved',
-  completed: 'transcript_submitted',
-  awaiting_transcript: 'plan_approved',
-  reviewed: 'decided',
-}
-
 const stats = {}
 const count = key => { stats[key] = (stats[key] || 0) + 1 }
 
+/** Converts DELETE_FIELD markers and plain dates/millis into Firestore values. */
+function toFirestore(update) {
+  return Object.fromEntries(Object.entries(update).map(([key, value]) => {
+    if (value === migrations.DELETE_FIELD) return [key, FieldValue.delete()]
+    if (value instanceof Date) return [key, Timestamp.fromDate(value)]
+    if (key === 'generatedAt' && typeof value === 'number') return [key, Timestamp.fromMillis(value)]
+    return [key, value]
+  }))
+}
+
+/** Prints a dry-run line without the (possibly personal) field values. */
+function describe(update) {
+  return Object.entries(update)
+    .map(([key, value]) => (value === migrations.DELETE_FIELD ? `-${key}` : key))
+    .join(', ')
+}
+
+/** Applies `handler(data, doc)` to every document of `collection`, in batches of 400. */
 async function forEachDoc(collection, handler) {
   const snapshot = await db.collection(collection).get()
   let batch = db.batch()
@@ -62,10 +73,10 @@ async function forEachDoc(collection, handler) {
     if (!update || Object.keys(update).length === 0) continue
     count(`${collection}: updated`)
     if (!apply) {
-      console.log(`[dry-run] ${collection}/${doc.id}`, JSON.stringify(update))
+      console.log(`[dry-run] ${collection}/${doc.id}: ${describe(update)}`)
       continue
     }
-    batch.update(doc.ref, { ...update, migratedAt: FieldValue.serverTimestamp() })
+    batch.update(doc.ref, { ...toFirestore(update), migratedAt: FieldValue.serverTimestamp() })
     pending += 1
     if (pending === 400) {
       await batch.commit()
@@ -74,44 +85,6 @@ async function forEachDoc(collection, handler) {
     }
   }
   if (apply && pending) await batch.commit()
-}
-
-function migrateCandidate(data, doc) {
-  const update = {}
-  const path = candidateResumePath(data)
-
-  if (path && data.resumePath !== path) update.resumePath = path
-  if (!data.resumeUrl && /^https?:\/\//.test(data.resume || '')) update.resumeUrl = data.resume
-  if (path && !data.resumeName) update.resumeName = displayFileName(path, doc.id)
-
-  if (typeof data.skills === 'string') {
-    update.skills = uniqueTextItems(data.skills.split(/[·,]/), 30, 80)
-  }
-
-  const stage = normalizeCandidateStage(data.status)
-  if (data.status !== stage) update.status = stage
-
-  if (typeof data.ratingSum !== 'number') update.ratingSum = 0
-  if (typeof data.ratingCount !== 'number') update.ratingCount = 0
-  return update
-}
-
-function migrateInterview(data) {
-  const update = {}
-  const key = String(data.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
-  if (LEGACY_INTERVIEW_STATUSES[key]) update.status = LEGACY_INTERVIEW_STATUSES[key]
-  if (!data.round) update.round = 1
-  return update
-}
-
-function migrateScreening(data) {
-  return data.status ? null : { status: 'completed' }
-}
-
-function migrateJob(data) {
-  if (data.status !== 'ready' || data.fileIssue) return null
-  const name = String(data.originalFilename || storagePathFromValue(data.storagePath) || '').toLowerCase()
-  return name.endsWith('.pdf') ? null : { fileIssue: 'not_pdf' }
 }
 
 async function migrateKeys() {
@@ -146,12 +119,14 @@ async function migrateKeys() {
 
 async function main() {
   console.log(`${apply ? 'APPLYING' : 'DRY RUN'} migration on project ${projectId}`)
-  await forEachDoc('candidates', migrateCandidate)
-  await forEachDoc('interviews', migrateInterview)
-  await forEachDoc('screeningReports', migrateScreening)
-  await forEachDoc('jobs', migrateJob)
+  await forEachDoc('candidates', (data, doc) => migrations.migrateCandidate(data, doc.id))
+  await forEachDoc('interviews', data => migrations.migrateInterview(data))
+  await forEachDoc('interviewTranscripts', data => migrations.migrateInterviewTranscript(data))
+  await forEachDoc('interviewReports', (data, doc) => migrations.migrateInterviewReport(data, { createTime: doc.createTime }))
+  await forEachDoc('screeningReports', data => migrations.migrateScreening(data))
+  await forEachDoc('jobs', data => migrations.migrateJob(data, storagePathFromValue))
   await migrateKeys()
-  console.log('Summary:', stats)
+  console.log('Summary:', Object.keys(stats).length ? stats : 'everything is already up to date')
   if (!apply) console.log('Nothing was written. Re-run with --apply to make these changes.')
 }
 

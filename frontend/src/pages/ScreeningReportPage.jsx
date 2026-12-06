@@ -1,9 +1,12 @@
+/**
+ * One candidate’s screening report on its own page.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { doc, getDoc } from 'firebase/firestore'
 import Brand from '../components/Brand.jsx'
 import ScreeningReportView from '../components/ScreeningReportView.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { db } from '../firebase.js'
 import {
   interviewErrorMessage,
@@ -13,6 +16,7 @@ import {
   subscribeToInterviews,
 } from '../services/interviews.js'
 
+/** Route /screening/:screeningId/report/:candidateId. */
 export default function ScreeningReportPage() {
   const { screeningId, candidateId } = useParams()
   const navigate = useNavigate()

@@ -1,12 +1,21 @@
+/**
+ * Sign-in and sign-up page, including "Forgot password?".
+ */
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import Brand from '../components/Brand.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
-import { getAuthErrorMessage, MIN_PASSWORD_LENGTH, useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
+import { getAuthErrorMessage, MIN_PASSWORD_LENGTH } from '../authErrors.js'
 import { EMAIL_PATTERN } from '../utils/email.js'
 
-const STAGES = ['Check Resume Fit', 'Plan the Interview', 'Conduct Interview', 'Upload Transcript', 'Get Brief Report']
+const FACTS = [
+  ['5', 'resumes ranked per run'],
+  ['100%', 'quotes checked'],
+  ['3 mo', 'then data deleted'],
+]
 
+/** Sign-in (`mode="login"`) or sign-up (`mode="signup"`) form. */
 export default function Auth({ mode }) {
   const isLogin = mode === 'login'
   const navigate = useNavigate()
@@ -71,76 +80,76 @@ export default function Auth({ mode }) {
   return (
     <main className="auth">
       <section className="auth__story">
-        <Brand />
-        <h1>You lead the interview. We help you prepare.</h1>
-        <p>Who’s Next analyses the role and candidate to help you ask better questions and turn interviews into meaningful insights.</p>
-        <p className="auth__tagline">Prepare better. Ask smarter. Hire with clarity.</p>
-        <div className="flow" aria-label="How Who's Next works">
-          {STAGES.map((label, index) => (
-            <span key={label} style={{ display: 'contents' }}>
-              {index > 0 && <span className="arrow" aria-hidden="true">›</span>}
-              <span className="node">{label}</span>
-            </span>
-          ))}
+        <Link to="/" aria-label="Shortlyst home"><Brand light /></Link>
+        <div>
+          <div className="eyebrow">Structured hiring</div>
+          <h1>Every decision backed by <span className="brush">evidence.</span></h1>
+          <p>Screen resumes, run a planned interview and score the transcript against it — with quotes checked word for word.</p>
+          <div className="auth__facts">
+            {FACTS.map(([value, label]) => <div key={label}><b>{value}</b><span>{label}</span></div>)}
+          </div>
         </div>
+        <p className="auth__quote">AI suggests. You decide. Every report shows why.<small>Bring your own Gemini key · Interview data deleted 3 months after a decision</small></p>
       </section>
 
-      <section className="auth__card glass glass--strong glass--xl">
-        <div className="auth__tabs" role="tablist">
-          <span className={`thumb${isLogin ? '' : ' right'}`} aria-hidden="true" />
-          <button role="tab" aria-selected={isLogin} onClick={() => navigate('/login')}>Log in</button>
-          <button role="tab" aria-selected={!isLogin} onClick={() => navigate('/signup')}>Sign up</button>
-        </div>
+      <section className="auth__main">
+        <button type="button" className="btn btn--ghost auth__switch" onClick={() => navigate(isLogin ? '/signup' : '/login')}>
+          {isLogin ? 'Create account' : 'Log in'}
+        </button>
+        <div className="auth__card">
+          <h2>{isLogin ? 'Log in to Shortlyst' : 'Create your account'}</h2>
+          <p className="sub">{isLogin ? 'Enter your email and password to continue.' : 'Free for interviewers. No card needed.'}</p>
 
-        <h2>{isLogin ? 'Welcome back' : 'Create your account'}</h2>
-        <p className="sub">{isLogin ? 'Pick up where you left off.' : 'Free for interviewers. No card needed.'}</p>
-
-        <form className="auth__form" onSubmit={submit} noValidate>
-          {!isLogin && (
+          <form className="auth__form" onSubmit={submit} noValidate>
+            {!isLogin && (
+              <div className="field">
+                <label htmlFor="name">Full name</label>
+                <input id="name" value={form.name} onChange={set('name')} placeholder="Priya Sharma" autoComplete="name" maxLength={100} />
+              </div>
+            )}
             <div className="field">
-              <label htmlFor="name">Full name</label>
-              <input id="name" value={form.name} onChange={set('name')} placeholder="Priya Sharma" autoComplete="name" maxLength={100} />
+              <label htmlFor="email">Work email</label>
+              <input id="email" type="email" value={form.email} onChange={set('email')} placeholder="you@company.com" autoComplete="email" />
             </div>
-          )}
-          <div className="field">
-            <label htmlFor="email">Work email</label>
-            <input id="email" type="email" value={form.email} onChange={set('email')} placeholder="you@company.com" autoComplete="email" />
-          </div>
-          <PasswordInput
-            id="password"
-            label="Password"
-            value={form.password}
-            onChange={set('password')}
-            placeholder={isLogin ? '••••••••' : `${MIN_PASSWORD_LENGTH}+ characters`}
-            autoComplete={isLogin ? 'current-password' : 'new-password'}
-          />
-          {!isLogin && (
             <PasswordInput
-              id="confirm"
-              label="Confirm password"
-              revealLabel="confirm password"
-              value={form.confirm}
-              onChange={set('confirm')}
-              placeholder="Repeat it"
-              autoComplete="new-password"
+              id="password"
+              label="Password"
+              value={form.password}
+              onChange={set('password')}
+              placeholder={isLogin ? '••••••••' : `${MIN_PASSWORD_LENGTH}+ characters`}
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
             />
-          )}
-          {isLogin && (
-            <button type="button" className="auth__link" onClick={forgotPassword}>Forgot password?</button>
-          )}
-          <div className="field">
-            <span className="hint" role="alert">{error}</span>
-            {info && <span className="hint hint--ok" role="status">{info}</span>}
-          </div>
-          <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
-            {busy ? 'One moment…' : isLogin ? 'Log in' : 'Create account'}
-          </button>
-        </form>
+            {!isLogin && (
+              <PasswordInput
+                id="confirm"
+                label="Confirm password"
+                revealLabel="confirm password"
+                value={form.confirm}
+                onChange={set('confirm')}
+                placeholder="Repeat it"
+                autoComplete="new-password"
+              />
+            )}
+            {isLogin && (
+              <button type="button" className="auth__link" onClick={forgotPassword}>Forgot password?</button>
+            )}
+            <div className="field">
+              <span className="hint" role="alert">{error}</span>
+              {info && <span className="hint hint--ok" role="status">{info}</span>}
+            </div>
+            <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
+              {busy ? 'One moment…' : isLogin ? 'Log in' : 'Create account'}
+            </button>
+          </form>
 
-        <p className="auth__foot">
-          {isLogin ? "Don't have an account? " : 'Already have an account? '}
-          <button type="button" onClick={() => navigate(isLogin ? '/signup' : '/login')}>{isLogin ? 'Sign up' : 'Log in'}</button>
-        </p>
+          <p className="auth__foot">
+            {isLogin ? "Don't have an account? " : 'Already have an account? '}
+            <button type="button" onClick={() => navigate(isLogin ? '/signup' : '/login')}>{isLogin ? 'Sign up' : 'Log in'}</button>
+          </p>
+          {!isLogin && (
+            <div className="auth__note"><span aria-hidden="true">✉</span><span><b>One more step after this.</b> Confirm your email to unlock screening, plans and reports.</span></div>
+          )}
+        </div>
       </section>
     </main>
   )

@@ -1,7 +1,10 @@
+/**
+ * Review, edit and approve a generated interview plan.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { INTERVIEW_STATUS, interviewStatusDetails, interviewStatusKey } from '../constants/statuses.js'
 import {
   approveInterviewPlan,
@@ -9,6 +12,7 @@ import {
   subscribeToInterview,
   updateInterviewPlan,
 } from '../services/interviews.js'
+import { buildPlanDocument, downloadPlanAsWord, planFileName, printPlan } from '../utils/planExport.js'
 
 const TYPE_LABELS = {
   role_skill: 'Role skill',
@@ -111,6 +115,7 @@ function QuestionEditor({ question, index, total, onChange, onMove, onRemove }) 
   )
 }
 
+/** Route /interviews/:interviewId/review. */
 export default function InterviewPlanReviewPage() {
   const { interviewId } = useParams()
   const navigate = useNavigate()
@@ -182,6 +187,11 @@ export default function InterviewPlanReviewPage() {
   const { sections, questions, coverage, resumePoints, plannedMinutes } = planModel
   const coveredTopics = coverage.filter(item => item.count > 0).length
   const lengthMinutes = interview.settings?.lengthMinutes || plannedMinutes
+  // While editing, show the time of the draft, so going over the interview length is visible at once.
+  const shownMinutes = draft
+    ? draft.reduce((total, section) => total + section.questions.reduce((sum, question) => sum + (Number(question.minutes) || 0), 0), 0)
+    : plannedMinutes
+  const minutesOver = shownMinutes - lengthMinutes
   const nextStep = interviewStatusDetails(interview)
 
   const startEditing = () => {
@@ -256,8 +266,24 @@ export default function InterviewPlanReviewPage() {
   const statusLabel = isDraft ? 'Draft, not approved' : isApproved ? `Approved · version ${interview.planVersion}` : `Approved · locked (${nextStep.label.toLowerCase()})`
   const editing = Boolean(draft)
 
+  const planDocument = () => buildPlanDocument({
+    candidateName: interview.candidateName,
+    jobTitle: interview.jobTitle,
+    lengthMinutes,
+    plannedMinutes,
+    statusLabel,
+    model: interview.plan.model,
+    sections,
+    resumePoints,
+  })
+  const downloadWord = () => downloadPlanAsWord(planDocument(), planFileName(interview.candidateName, 'doc'))
+  const printPdf = () => {
+    setActionError('')
+    if (!printPlan(planDocument())) setActionError('Your browser blocked the print window. Allow pop-ups for this site and try again.')
+  }
+
   return (
-    <AppLayout mainClassName="page plan-review-page" footer="Who’s Next supports structured interviews. Hiring decisions stay with you.">
+    <AppLayout mainClassName="page plan-review-page" footer="Shortlyst supports structured interviews. Hiring decisions stay with you.">
       <Link className="interview-plan__back" to="/interviews">← Interviews</Link>
 
       <header className="plan-review__header">
@@ -268,7 +294,9 @@ export default function InterviewPlanReviewPage() {
           <p>{interview.jobTitle} · {lengthMinutes} min · {questions.length} questions · Generated with {interview.plan.model || 'Gemini'}{interview.plan.edited ? ' · edited' : ''}</p>
         </div>
         <div className="plan-review__header-actions">
-          {!isLocked && !editing && planModel.editable && <button type="button" className="btn" onClick={startEditing}>Edit questions</button>}
+          {!editing && <button type="button" className="btn" onClick={downloadWord} title="Download the plan as a Word document, with space for notes">Download (Word)</button>}
+          {!editing && <button type="button" className="btn" onClick={printPdf} title="Open the plan for printing; choose “Save as PDF” to get a PDF">Print / PDF</button>}
+          {!isLocked && !editing && planModel.editable &&<button type="button" className="btn" onClick={startEditing}>Edit questions</button>}
           {!isLocked && !editing && <Link className="btn" to={`/interviews/${interviewId}/plan`}>Regenerate</Link>}
           {isLocked && <Link className="btn btn--primary" to={nextStep.to}>{nextStep.action}</Link>}
         </div>
@@ -287,7 +315,12 @@ export default function InterviewPlanReviewPage() {
                 </div>
               ))}
             </div>
-            <div className="plan-coverage__time"><span>Planned time</span><b>{plannedMinutes} of {lengthMinutes} min</b></div>
+            <div className="plan-coverage__time"><span>Planned time</span><b>{shownMinutes} of {lengthMinutes} min</b></div>
+            {minutesOver > 0 && (
+              <p className="plan-error" role="note">
+                The questions add up to {minutesOver} min more than the {lengthMinutes}-minute interview. Shorten or remove a question to leave time for introductions.
+              </p>
+            )}
           </section>
 
           <section className="glass glass--lg plan-review__summary">
@@ -398,7 +431,7 @@ export default function InterviewPlanReviewPage() {
               </>
             ) : (
               <>
-                <span>This plan was used for the interview and can no longer change.</span>
+                <span>This approved plan is locked so the transcript and report stay connected to these exact questions.</span>
                 <Link className="btn btn--primary" to={nextStep.to}>{nextStep.action}</Link>
               </>
             )}

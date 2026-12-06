@@ -1,5 +1,9 @@
 'use strict'
 
+/**
+ * Callable functions after the interview: save the transcript, generate the final report with
+ * Gemini, and record the hiring decision.
+ */
 const { callable } = require('./callable')
 const { fail, AppError } = require('../lib/appError')
 const { requireDocumentId, requireTranscriptInput, requireDecisionInput } = require('../lib/validation')
@@ -8,20 +12,22 @@ const { normalizeFinalReport } = require('../lib/report')
 const { generateWithValidationRetry } = require('../lib/validationRetry')
 const { INTERVIEW_STATUS, DECISIONS } = require('../lib/statuses')
 const prompts = require('../lib/prompts')
-const { MODELS, USE_GEMINI_MOCK, PROMPT_VERSIONS } = require('../config')
+const { MODELS, FALLBACK_MODELS, USE_GEMINI_MOCK, PROMPT_VERSIONS, FUNCTION_TIMEOUTS } = require('../config')
 const { mockReport } = require('../gemini/mock')
 const { db, FieldValue, Timestamp, logger } = require('../services/firebase')
 const { gemini, recordInvalidResponse } = require('../services/gemini')
 const { ENCRYPTION_SECRET, getApiKey } = require('../services/keys')
 const { enforceRateLimit } = require('../services/rateLimit')
 const { recordCandidateEvent } = require('../services/candidateEvents')
+const { acquireGenerationLock, assertLockOwner, failGenerationLock } = require('../services/generationLock')
 
-const GENERATION_LOCK_MS = 10 * 60 * 1000
+// Statuses in which a transcript may be added or replaced. Once a report exists the round's
+// transcript is locked; a further interview is a new round with its own transcript.
 const TRANSCRIPT_STATUSES = new Set([
   INTERVIEW_STATUS.PLAN_APPROVED,
   INTERVIEW_STATUS.TRANSCRIPT_SUBMITTED,
-  INTERVIEW_STATUS.REPORT_READY,
 ])
+const REPORT_STATUSES = new Set([INTERVIEW_STATUS.TRANSCRIPT_SUBMITTED, INTERVIEW_STATUS.REPORT_READY])
 
 // ---------------------------------------------------------------------------
 // submitTranscript — stores the (optionally redacted) transcript of an approved interview
@@ -46,6 +52,9 @@ const submitTranscript = callable('submitTranscript', {}, async (data, { uid }) 
     if (interview.status === INTERVIEW_STATUS.DECIDED) {
       fail('failed-precondition', 'A hiring decision has already been recorded for this interview.')
     }
+    if (interview.status === INTERVIEW_STATUS.REPORT_READY) {
+      fail('failed-precondition', 'A report already exists for this interview, so its transcript can no longer change. To interview the candidate again, record "Another interview" and plan the next round.')
+    }
     if (!TRANSCRIPT_STATUSES.has(interview.status)) {
       fail('failed-precondition', 'Approve the interview plan before adding the transcript.')
     }
@@ -56,7 +65,7 @@ const submitTranscript = callable('submitTranscript', {}, async (data, { uid }) 
       interviewId,
       candidateId: interview.candidateId,
       transcript: redaction.text,
-      speakerRoles: input.speakerRoles,
+      speakerAttributionMode: input.speakerAttributionMode,
       notes,
       redacted: input.redactContacts,
       redactions: { emails: redaction.emails, phones: redaction.phones },
@@ -66,7 +75,7 @@ const submitTranscript = callable('submitTranscript', {}, async (data, { uid }) 
       updatedAt: FieldValue.serverTimestamp(),
     })
 
-    // A new transcript makes any earlier report out of date.
+    // Removing reportGeneration also makes a report run that is still working discard its result.
     transaction.delete(reportRef)
     transaction.update(interviewRef, {
       status: INTERVIEW_STATUS.TRANSCRIPT_SUBMITTED,
@@ -87,52 +96,68 @@ const submitTranscript = callable('submitTranscript', {}, async (data, { uid }) 
 // ---------------------------------------------------------------------------
 // generateFinalReport — evaluates the transcript against the approved plan
 // ---------------------------------------------------------------------------
-const generateFinalReport = callable('generateFinalReport', {
-  timeoutSeconds: 600,
-  memory: '512MiB',
-  secrets: [ENCRYPTION_SECRET],
-}, async (data, { uid }) => {
-  const interviewId = requireDocumentId(data.interviewId, 'interview ID')
-  const interviewRef = db.collection('interviews').doc(interviewId)
 
-  const interviewSnapshot = await interviewRef.get()
-  if (!interviewSnapshot.exists || interviewSnapshot.get('ownerId') !== uid) {
-    fail('permission-denied', 'This interview is unavailable.')
-  }
-  const interview = { id: interviewId, ...interviewSnapshot.data() }
-  if (![INTERVIEW_STATUS.TRANSCRIPT_SUBMITTED, INTERVIEW_STATUS.REPORT_READY].includes(interview.status)) {
+/** Throws unless the interview can receive a (new) report: transcript saved, plan still approved. */
+function assertReportCanBeGenerated(interview) {
+  if (!REPORT_STATUSES.has(interview.status)) {
     fail('failed-precondition', 'Add the interview transcript before generating the report.')
   }
   if (Number(interview.approvedPlanVersion || 0) !== Number(interview.planVersion || 0)) {
     fail('failed-precondition', 'The interview plan is no longer the approved version.')
   }
+}
 
-  const transcriptSnapshot = await db.collection('interviewTranscripts').doc(interviewId).get()
-  if (!transcriptSnapshot.exists || transcriptSnapshot.get('ownerId') !== uid) {
-    fail('failed-precondition', 'The transcript for this interview is missing. Add it again.')
+/**
+ * Scores the saved transcript against the approved plan and stores the report.
+ *
+ * Input: `{ interviewId }`. Returns `{ interviewId, status: 'report_ready' }`.
+ * Only one run per interview at a time (`reportGeneration` lock). The result is saved only if the
+ * lock still belongs to this run, so a transcript replaced mid-run never receives a stale report.
+ *
+ * @throws {HttpsError} permission-denied | failed-precondition | resource-exhausted | aborted |
+ *   any Gemini error from gemini/errors.js
+ */
+const generateFinalReport = callable('generateFinalReport', {
+  timeoutSeconds: FUNCTION_TIMEOUTS.finalReport,
+  memory: '512MiB',
+  secrets: [ENCRYPTION_SECRET],
+}, async (data, { uid }) => {
+  const interviewId = requireDocumentId(data.interviewId, 'interview ID')
+  const interviewRef = db.collection('interviews').doc(interviewId)
+  const transcriptRef = db.collection('interviewTranscripts').doc(interviewId)
+
+  const interviewSnapshot = await interviewRef.get()
+  if (!interviewSnapshot.exists || interviewSnapshot.get('ownerId') !== uid) {
+    fail('permission-denied', 'This interview is unavailable.')
   }
-  const transcript = transcriptSnapshot.data()
+  assertReportCanBeGenerated(interviewSnapshot.data())
 
-  await enforceRateLimit(uid, 'finalReport')
-
-  await db.runTransaction(async transaction => {
-    const snapshot = await transaction.get(interviewRef)
-    const generation = snapshot.get('reportGeneration')
-    const startedAt = generation?.startedAt?.toMillis?.() || 0
-    if (generation?.status === 'running' && Date.now() - startedAt < GENERATION_LOCK_MS) {
-      fail('failed-precondition', 'The report is already being generated. Please wait for it to finish.')
-    }
-    transaction.update(interviewRef, { reportGeneration: { status: 'running', startedAt: FieldValue.serverTimestamp() } })
+  // Lock first, then count the rate limit, so a double click is refused without using quota.
+  const runId = await acquireGenerationLock(interviewRef, 'reportGeneration', {
+    timeoutSeconds: FUNCTION_TIMEOUTS.finalReport,
+    busyMessage: 'The report is already being generated. Please wait for it to finish.',
+    check: assertReportCanBeGenerated,
   })
 
   const model = MODELS.report
+  // The model that actually answered; differs from `model` when a fallback was used.
+  let modelUsed = model
   try {
+    await enforceRateLimit(uid, 'finalReport')
+
+    // Read after taking the lock, so the plan and transcript are the ones this run is allowed to use.
+    const [lockedSnapshot, transcriptSnapshot] = await Promise.all([interviewRef.get(), transcriptRef.get()])
+    const interview = { id: interviewId, ...lockedSnapshot.data() }
+    if (!transcriptSnapshot.exists || transcriptSnapshot.get('ownerId') !== uid) {
+      fail('failed-precondition', 'The transcript for this interview is missing. Add it again.')
+    }
+    const transcript = transcriptSnapshot.data()
+
     const apiKey = await getApiKey(uid)
     const task = prompts.buildReportTask({
       interview,
       plan: interview.plan,
       transcript: transcript.transcript,
-      speakerRoles: transcript.speakerRoles || {},
       notes: transcript.notes,
     })
     const context = { interviewId }
@@ -143,6 +168,8 @@ const generateFinalReport = callable('generateFinalReport', {
         : gemini.generateJson({
           apiKey,
           model,
+          fallbackModels: FALLBACK_MODELS.report,
+          onModelUsed: used => { modelUsed = used },
           systemInstruction: prompts.REPORT_SYSTEM_INSTRUCTION,
           parts: [{ text: task + correction }],
           schema: prompts.REPORT_SCHEMA,
@@ -151,50 +178,51 @@ const generateFinalReport = callable('generateFinalReport', {
           context,
           requestMetadata: { transcriptChars: transcript.transcript.length },
         })),
-      normalize: raw => normalizeFinalReport(raw, interview.plan, transcript.transcript),
+      normalize: raw => normalizeFinalReport(raw, interview.plan, transcript.transcript, { candidateName: interview.candidateName }),
       buildCorrection: prompts.correctionNote,
-      onInvalid: (error, attempt) => recordInvalidResponse({ uid, operation: 'final_report', model, context, message: error.message, attempt }),
+      onInvalid: (error, attempt) => recordInvalidResponse({ uid, operation: 'final_report', model: modelUsed, context, message: error.message, attempt }),
     })
 
-    const batch = db.batch()
-    batch.set(db.collection('interviewReports').doc(interviewId), {
-      ...report,
-      ownerId: uid,
-      interviewId,
-      candidateId: interview.candidateId,
-      candidateName: interview.candidateName,
-      role: interview.role || interview.jobTitle,
-      jobId: interview.jobId,
-      jobTitle: interview.jobTitle,
-      round: interview.round || 1,
-      planVersion: interview.planVersion,
-      interviewedAt: transcript.submittedAt || null,
-      provider: 'gemini',
-      model,
-      promptVersion: PROMPT_VERSIONS.finalReport,
-      decision: null,
-      decisionHistory: [],
-      generatedAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+    await db.runTransaction(async transaction => {
+      const [current, currentTranscript] = await Promise.all([transaction.get(interviewRef), transaction.get(transcriptRef)])
+      assertLockOwner(current.get('reportGeneration'), runId)
+      assertReportCanBeGenerated(current.data())
+      if (!currentTranscript.exists || !currentTranscript.get('submittedAt')?.isEqual?.(transcript.submittedAt)) {
+        fail('aborted', 'The transcript changed while the report was being generated. Generate the report again.')
+      }
+
+      transaction.set(db.collection('interviewReports').doc(interviewId), {
+        ...report,
+        ownerId: uid,
+        interviewId,
+        candidateId: interview.candidateId,
+        candidateName: interview.candidateName,
+        role: interview.role || interview.jobTitle,
+        jobId: interview.jobId,
+        jobTitle: interview.jobTitle,
+        round: interview.round || 1,
+        planVersion: interview.planVersion,
+        interviewedAt: transcript.submittedAt || null,
+        provider: 'gemini',
+        model: modelUsed,
+        promptVersion: PROMPT_VERSIONS.finalReport,
+        decision: null,
+        decisionHistory: [],
+        generatedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+      transaction.update(interviewRef, {
+        status: INTERVIEW_STATUS.REPORT_READY,
+        currentStep: 5,
+        reportGeneration: FieldValue.delete(),
+        reportGeneratedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
     })
-    batch.update(interviewRef, {
-      status: INTERVIEW_STATUS.REPORT_READY,
-      currentStep: 5,
-      reportGeneration: FieldValue.delete(),
-      reportGeneratedAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    })
-    await batch.commit()
 
     return { interviewId, status: INTERVIEW_STATUS.REPORT_READY }
   } catch (error) {
-    await interviewRef.update({
-      reportGeneration: {
-        status: 'failed',
-        message: error instanceof AppError ? error.message : 'The report could not be generated.',
-        finishedAt: FieldValue.serverTimestamp(),
-      },
-    }).catch(() => {})
+    await failGenerationLock(interviewRef, 'reportGeneration', runId, error, 'The report could not be generated.')
     if (!(error instanceof AppError)) logger.error('Report generation failed unexpectedly.', { uid, interviewId, error: error?.message?.slice(0, 300) })
     throw error
   }
@@ -203,6 +231,11 @@ const generateFinalReport = callable('generateFinalReport', {
 // ---------------------------------------------------------------------------
 // saveHiringDecision — the recruiter's decision, kept with a history
 // ---------------------------------------------------------------------------
+/**
+ * Records (or changes) the recruiter's decision, keeps every change in `decisionHistory`, and
+ * moves the candidate's stage. Input: `{ interviewId, decision: 'offer' | 'another' | 'reject', reason }`.
+ * Once a later round exists for the same candidate and job, this round's decision is final.
+ */
 const saveHiringDecision = callable('saveHiringDecision', {}, async (data, { uid, token }) => {
   const interviewId = requireDocumentId(data.interviewId, 'interview ID')
   const { decision, reason } = requireDecisionInput(data)
@@ -218,6 +251,16 @@ const saveHiringDecision = callable('saveHiringDecision', {}, async (data, { uid
     const status = interviewSnapshot.get('status')
     if (![INTERVIEW_STATUS.REPORT_READY, INTERVIEW_STATUS.DECIDED].includes(status)) {
       fail('failed-precondition', 'This interview is not ready for a decision.')
+    }
+
+    // A later round was started because of this decision; changing it now would contradict that round.
+    const round = interviewSnapshot.get('round') || 1
+    const rounds = await transaction.get(db.collection('interviews')
+      .where('ownerId', '==', uid)
+      .where('candidateId', '==', interviewSnapshot.get('candidateId')))
+    const laterRound = rounds.docs.find(doc => doc.get('jobId') === interviewSnapshot.get('jobId') && (doc.get('round') || 1) > round)
+    if (laterRound) {
+      fail('failed-precondition', `Round ${laterRound.get('round')} has already started, so the decision for round ${round} can no longer change.`)
     }
 
     const previous = reportSnapshot.get('decision')

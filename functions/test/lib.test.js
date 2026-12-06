@@ -29,7 +29,7 @@ test('interview IDs keep the original format for round 1', () => {
 })
 
 test('redaction removes emails and phone numbers but keeps times and years', () => {
-  const { text, emails, phones } = redactContactDetails('Mail me at asha.rao@example.com or +91 98765 43210. At 00:12 I joined (2019-2021).')
+  const { text, emails, phones } = redactContactDetails('Mail me at alex.morgan@example.com or +91 98765 43210. At 00:12 I joined (2019-2021).')
   assert.equal(emails, 1)
   assert.equal(phones, 1)
   assert.ok(text.includes('[email removed]'))
@@ -89,11 +89,9 @@ test('input validation', () => {
 
   const transcriptInput = validation.requireTranscriptInput({
     transcript: 'x'.repeat(250),
-    speakerRoles: { Interviewer: 'interviewer', Asha: 'candidate', Bad: 'boss' },
   })
-  assert.deepEqual(transcriptInput.speakerRoles, { Interviewer: 'interviewer', Asha: 'candidate' })
+  assert.equal(transcriptInput.speakerAttributionMode, 'gemini_inferred')
   assert.equal(transcriptInput.redactContacts, true)
-  assert.throws(() => validation.requireTranscriptInput({ transcript: 'x'.repeat(250), speakerRoles: {} }), /candidate/)
   assert.throws(() => validation.requireDecisionInput({ decision: 'hire' }), /valid hiring decision/)
 })
 

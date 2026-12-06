@@ -1,10 +1,14 @@
+/**
+ * List of interviews with their status and next step.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { INTERVIEW_STEPS, interviewStatusDetails, interviewStatusKey } from '../constants/statuses.js'
 import { subscribeToInterviews } from '../services/interviews.js'
 
+/** Route /interviews. */
 export default function InterviewsPage() {
   const { user } = useAuth()
   const [interviews, setInterviews] = useState([])
@@ -48,7 +52,7 @@ export default function InterviewsPage() {
   }, [interviews, search, statusFilter])
 
   return (
-    <AppLayout mainClassName="page interviews-page" footer="Who’s Next supports structured interviews. Hiring decisions stay with you.">
+    <AppLayout mainClassName="page interviews-page" footer="Shortlyst supports structured interviews. Hiring decisions stay with you.">
       <section className="interviews-page__head">
         <span className="eyebrow">Interview workspace</span>
         <h1>Interviews</h1>

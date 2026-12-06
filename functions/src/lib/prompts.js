@@ -311,10 +311,7 @@ const REPORT_SCHEMA = {
   required: ['summary', 'questions', 'strengths', 'concerns', 'suggestion', 'evidenceStrength'],
 }
 
-function buildReportTask({ interview, plan, transcript, speakerRoles, notes }) {
-  const roleLines = Object.entries(speakerRoles)
-    .map(([label, role]) => `- Lines starting with "${label}:" are spoken by ${role === 'other' ? 'another participant' : `the ${role}`}.`)
-
+function buildReportTask({ interview, plan, transcript, notes }) {
   const planLines = planQuestions(plan).map(question => [
     `Q${question.number} [topic: ${question.topic}; type: ${question.type}] ${question.question}`,
     `  A good answer covers: ${question.goodAnswerCovers.join('; ')}`,
@@ -324,8 +321,10 @@ function buildReportTask({ interview, plan, transcript, speakerRoles, notes }) {
   return [
     `Evaluate the interview of ${interview.candidateName} for the role "${interview.jobTitle}".`,
     '',
-    'SPEAKERS',
-    ...roleLines,
+    'SPEAKER ATTRIBUTION',
+    `- The candidate is ${interview.candidateName}.`,
+    '- Infer who is speaking from the transcript format, names and conversation context. Speaker labels are optional and may be inconsistent.',
+    '- Use only evidence that can be confidently attributed to the candidate. If attribution is unclear, do not score that exchange as candidate evidence.',
     '',
     'APPROVED INTERVIEW PLAN',
     planLines.join('\n'),
@@ -338,9 +337,14 @@ function buildReportTask({ interview, plan, transcript, speakerRoles, notes }) {
   ].join('\n')
 }
 
-/** Appended to the task when the first response failed validation. */
+/**
+ * Appended to the task when the first response failed validation. A cut-off answer gets an extra
+ * instruction to be brief, because the same request would most likely be cut off again.
+ */
 function correctionNote(problem) {
+  const truncated = /cut off/i.test(problem)
   return `\n\nIMPORTANT: Your previous answer could not be used because: ${problem} Follow the requirements and the response schema exactly.`
+    + (truncated ? ' Keep every text field short (one or two sentences), and quotes to one short sentence, so the whole answer fits.' : '')
 }
 
 module.exports = {

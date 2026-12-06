@@ -1,9 +1,12 @@
+/**
+ * Screening page: start a screening of 1–5 candidates for a job and view past results.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import ScreeningReportView, { resultScore } from '../components/ScreeningReportView.jsx'
-import { useAuth } from '../auth.jsx'
+import ScreeningReportView from '../components/ScreeningReportView.jsx'
+import { useAuth } from '../authContext.js'
 import { subscribeToCandidates } from '../services/candidates.js'
 import { callableErrorMessage } from '../services/errorMessages.js'
 import {
@@ -15,7 +18,8 @@ import {
 } from '../services/interviews.js'
 import { jobNeedsPdf, subscribeToJobs } from '../services/jobs.js'
 import { SCREENING_STAGES, newScreeningId, runScreening, subscribeToScreenings } from '../services/screening.js'
-import { formatDate, scoreTone } from '../utils/format.js'
+import { formatDate, resultScore, scoreTone } from '../utils/format.js'
+import DialogCard from '../components/DialogCard.jsx'
 
 const MIN_CANDIDATES = 1
 const MAX_CANDIDATES = 5
@@ -69,7 +73,7 @@ function ScreeningResultsModal({ screening, interviews, onAdvance, onClose }) {
 
   return (
     <div className="modal" onMouseDown={event => event.target === event.currentTarget && onClose()}>
-      <section className="modal__card screening-results glass glass--strong" role="dialog" aria-modal="true" aria-labelledby="screening-results-title">
+      <DialogCard className="modal__card screening-results glass glass--strong" aria-labelledby="screening-results-title">
         <div className="modal__head">
           <div>
             <span className="eyebrow">{selectedResult ? 'Individual report' : 'Screening results'}</span>
@@ -160,7 +164,7 @@ function ScreeningResultsModal({ screening, interviews, onAdvance, onClose }) {
 
         {actionResult && createPortal(
           <div className="candidate-action-overlay" onMouseDown={event => event.target === event.currentTarget && setActionResult(null)}>
-            <section className="candidate-action-dialog glass glass--strong" role="dialog" aria-modal="true" aria-labelledby="candidate-action-title">
+            <DialogCard className="candidate-action-dialog glass glass--strong" aria-labelledby="candidate-action-title">
               <div className="modal__head">
                 <div>
                   <span className="eyebrow">Candidate actions</span>
@@ -179,7 +183,7 @@ function ScreeningResultsModal({ screening, interviews, onAdvance, onClose }) {
                   <h4>{interviewFor(actionResult) ? 'Already advanced to interview' : 'Ready for the next stage?'}</h4>
                   <p>{interviewFor(actionResult)
                     ? 'This candidate already has an interview workspace for this job. Open it to continue.'
-                    : 'Advance this candidate to prepare a structured interview plan. The interview itself happens outside Who’s Next; you add its transcript afterwards.'}</p>
+                    : 'Advance this candidate to prepare a structured interview plan. The interview itself happens outside Shortlyst; you add its transcript afterwards.'}</p>
                 </div>
               </div>
 
@@ -189,11 +193,11 @@ function ScreeningResultsModal({ screening, interviews, onAdvance, onClose }) {
                 {renderAdvanceButton(actionResult)}
               </div>
               {advanceError && <div className="candidate-action-dialog__error" role="alert">{advanceError}</div>}
-            </section>
+            </DialogCard>
           </div>,
           document.body,
         )}
-      </section>
+      </DialogCard>
     </div>
   )
 }
@@ -250,7 +254,7 @@ function NewScreeningModal({ jobs, candidates, candidatesLoading, candidatesErro
 
   return (
     <div className="modal" onMouseDown={event => !running && event.target === event.currentTarget && onClose()}>
-      <section className="modal__card new-screening glass glass--strong" role="dialog" aria-modal="true" aria-labelledby="new-screening-title">
+      <DialogCard className="modal__card new-screening glass glass--strong" aria-labelledby="new-screening-title">
         <div className="modal__head">
           <div>
             <h3 id="new-screening-title">New screening</h3>
@@ -325,11 +329,12 @@ function NewScreeningModal({ jobs, candidates, candidatesLoading, candidatesErro
             )}
           </div>
         </form>
-      </section>
+      </DialogCard>
     </div>
   )
 }
 
+/** Route /screening. */
 export default function ScreeningPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
