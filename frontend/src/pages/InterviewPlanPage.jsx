@@ -1,9 +1,15 @@
+/**
+ * Interview plan settings (length, seniority, question types, topics) and plan generation.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { INTERVIEW_STATUS, interviewStatusDetails, interviewStatusKey } from '../constants/statuses.js'
 import { generateInterviewPlan, interviewErrorMessage, subscribeToInterview } from '../services/interviews.js'
+import { useGenerationState } from '../hooks/useGenerationState.js'
+import { useElapsedSeconds } from '../hooks/useElapsedSeconds.js'
+import { formatElapsed } from '../utils/format.js'
 
 const QUESTION_TYPES = [
   { id: 'role_skill', label: 'Role skills' },
@@ -36,6 +42,7 @@ function StateCard({ title, children }) {
   )
 }
 
+/** Route /interviews/:interviewId/plan. */
 export default function InterviewPlanPage() {
   const { interviewId } = useParams()
   const navigate = useNavigate()
@@ -47,6 +54,8 @@ export default function InterviewPlanPage() {
   const [topicInput, setTopicInput] = useState('')
   const [generating, setGenerating] = useState(false)
   const [actionError, setActionError] = useState('')
+  const planGeneration = useGenerationState(interview?.planGeneration)
+  const planElapsed = useElapsedSeconds(planGeneration.startedAt, generating || planGeneration.state === 'running')
 
   useEffect(() => {
     if (!user?.uid || !interviewId) return undefined
@@ -107,8 +116,7 @@ export default function InterviewPlanPage() {
   const status = interviewStatusKey(interview.status)
   const locked = LOCKED_STATUSES.has(status)
   const approved = status === INTERVIEW_STATUS.PLAN_APPROVED
-  const serverGeneration = interview.planGeneration
-  const busy = generating || serverGeneration?.status === 'running'
+  const busy = generating || planGeneration.state === 'running'
 
   const toggleQuestionType = type => update({
     questionTypes: settings.questionTypes.includes(type)
@@ -154,7 +162,7 @@ export default function InterviewPlanPage() {
   const nextStep = interviewStatusDetails(interview)
 
   return (
-    <AppLayout mainClassName="page interview-plan-page" footer="Who’s Next supports structured interviews. Hiring decisions stay with you.">
+    <AppLayout mainClassName="page interview-plan-page" footer="Shortlyst supports structured interviews. Hiring decisions stay with you.">
       <Link className="interview-plan__back" to="/interviews">← Interviews</Link>
       <header className="interview-plan__head">
         <span className="eyebrow">Candidate interview plan</span>
@@ -278,11 +286,11 @@ export default function InterviewPlanPage() {
           </button>
           {busy && (
             <small className="plan-receipt__progress" role="status">
-              {GENERATION_STAGES[serverGeneration?.stage] || 'Starting…'} This usually takes under a minute.
+              {GENERATION_STAGES[planGeneration.stage] || 'Starting…'} {formatElapsed(planElapsed)} so far. This usually takes 1–2 minutes, longer when Gemini is busy.
             </small>
           )}
-          {!busy && serverGeneration?.status === 'failed' && !actionError && (
-            <div className="plan-error" role="alert">The last attempt failed: {serverGeneration.message}</div>
+          {!busy && planGeneration.state === 'failed' && !actionError && (
+            <div className="plan-error" role="alert">The last attempt failed: {planGeneration.message}</div>
           )}
           {interview.plan && <Link className="btn plan-receipt__review" to={`/interviews/${interviewId}/review`}>Review current plan</Link>}
           <small>Nothing is sent to the candidate. You review and can edit the plan before approving it.</small>

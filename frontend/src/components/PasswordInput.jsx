@@ -1,3 +1,6 @@
+/**
+ * Password field with a show/hide toggle.
+ */
 import { useState } from 'react'
 
 function EyeIcon({ visible }) {

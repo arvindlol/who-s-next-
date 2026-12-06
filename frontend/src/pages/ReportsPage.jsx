@@ -1,13 +1,17 @@
+/**
+ * List of final interview reports with search and decision filter.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { DECISIONS } from '../constants/statuses.js'
 import { subscribeToReports } from '../services/interviews.js'
 import { formatDate } from '../utils/format.js'
 
 const DECISION_TONES = { offer: 'ok', another: 'warn', reject: 'danger' }
 
+/** Route /reports. `?jobId=…` limits the list to one job. */
 export default function ReportsPage() {
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()

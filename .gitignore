@@ -17,6 +17,8 @@ emulator-data/
 .env
 .env.local
 .env.*.local
+# Production web settings are created per deployment from .env.production.example.
+.env.production
 functions/.secret.local
 functions/.runtimeconfig.json
 service-account*.json
@@ -33,3 +35,6 @@ Thumbs.db
 # Editors
 .idea/
 *.swp
+
+# Python bytecode
+__pycache__/

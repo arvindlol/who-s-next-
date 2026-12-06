@@ -1,7 +1,11 @@
 'use strict'
 
+/**
+ * Validation of callable inputs. Every function returns cleaned values or throws an AppError
+ * with code 'invalid-argument' and a message the web app can show as it is.
+ */
 const { fail } = require('./appError')
-const { cleanText, cleanMultilineText, uniqueTextItems } = require('./text')
+const { cleanMultilineText, uniqueTextItems } = require('./text')
 const { DECISIONS } = require('./statuses')
 const {
   INTERVIEW_LENGTHS,
@@ -87,8 +91,6 @@ function requireInterviewConfiguration(value) {
   return { lengthMinutes, seniority, questionTypes, topics, additionalInstructions }
 }
 
-const SPEAKER_ROLES = ['interviewer', 'candidate', 'other']
-
 function requireTranscriptInput(value) {
   const transcript = cleanMultilineText(value?.transcript, LIMITS.transcriptMaxChars + 1)
   if (transcript.length < LIMITS.transcriptMinChars) {
@@ -98,19 +100,9 @@ function requireTranscriptInput(value) {
     fail('invalid-argument', `The transcript is too long. Keep it under ${LIMITS.transcriptMaxChars.toLocaleString('en-GB')} characters.`)
   }
 
-  const speakerRoles = {}
-  const rawRoles = value?.speakerRoles && typeof value.speakerRoles === 'object' ? value.speakerRoles : {}
-  for (const [label, role] of Object.entries(rawRoles).slice(0, 12)) {
-    const cleanLabel = cleanText(label, 40)
-    if (cleanLabel && SPEAKER_ROLES.includes(role)) speakerRoles[cleanLabel] = role
-  }
-  if (!Object.values(speakerRoles).includes('candidate')) {
-    fail('invalid-argument', 'Identify which speaker is the candidate.')
-  }
-
   return {
     transcript,
-    speakerRoles,
+    speakerAttributionMode: 'gemini_inferred',
     notes: cleanMultilineText(value?.notes, LIMITS.recruiterNotesMaxChars),
     redactContacts: value?.redactContacts !== false,
   }

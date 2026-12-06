@@ -1,5 +1,16 @@
 'use strict'
 
+/**
+ * Gemini REST client used by every AI step (screening, interview plan, final report).
+ *
+ * Responsibilities: send generateContent requests with a JSON response schema, retry transient
+ * failures, move to a fallback model when the primary model is overloaded, upload large PDFs via
+ * the Files API, and turn provider failures into user-facing AppErrors.
+ *
+ * This module has no Firebase imports; logging and failure recording are injected so it can be
+ * unit-tested with a fake `fetch`.
+ */
+
 const { GEMINI } = require('../config')
 const { AppError } = require('../lib/appError')
 const { readFailure, geminiError } = require('./errors')
@@ -7,8 +18,14 @@ const { extractJson } = require('./response')
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-function retryDelayMs(attempt) {
-  const base = GEMINI.retryDelaysMs[attempt - 1] || 0
+/**
+ * Wait before the next attempt on the same model.
+ *
+ * @param {number} attemptOnModel 1-based number of the attempt that just failed on this model.
+ * @returns {number} Delay in milliseconds (0 when no further delay is configured).
+ */
+function retryDelayMs(attemptOnModel) {
+  const base = GEMINI.retryDelaysMs[attemptOnModel - 1] || 0
   return base ? base + Math.floor(Math.random() * 500) : 0
 }
 
@@ -29,10 +46,36 @@ function createGeminiClient({ logger, recordFailure, fetchImpl = globalThis.fetc
     }
   }
 
-  /** POST generateContent with retries on transient failures. Returns the parsed JSON payload. */
+  /**
+   * Calls generateContent and returns the parsed JSON answer.
+   *
+   * Attempts are shared across models: up to `GEMINI.maxAttempts` in total. Transient failures
+   * (network, timeout, HTTP 5xx) are retried after a short delay. When the current model returns
+   * HTTP 500/502/503 `GEMINI.attemptsBeforeFallback` times, the remaining attempts move to the next
+   * model in `fallbackModels` without waiting, because each model has its own capacity.
+   * Other errors (400, 401/403, 404, 429) are not retried.
+   *
+   * @param {object} options
+   * @param {string} options.apiKey The user's Gemini API key.
+   * @param {string} options.model Primary model ID.
+   * @param {string[]} [options.fallbackModels] Backup model IDs, tried in order.
+   * @param {(model: string) => void} [options.onModelUsed] Called with the model that answered.
+   * @param {string} options.systemInstruction System prompt.
+   * @param {object[]} options.parts Request parts (text, inline PDFs or Files API references).
+   * @param {object} options.schema JSON response schema.
+   * @param {string} options.operation Operation name for logs and errors, e.g. 'final_report'.
+   * @param {string} options.uid Caller's user ID (for logs and diagnostics only).
+   * @param {object} [options.context] Extra IDs for logs, e.g. { interviewId }. No personal data.
+   * @param {object} [options.requestMetadata] Sizes and counts stored with a failure diagnostic.
+   * @returns {Promise<object>} The parsed JSON payload.
+   * @throws {AppError} 'unavailable' | 'deadline-exceeded' | 'resource-exhausted' |
+   *   'permission-denied' | 'invalid-argument' | 'failed-precondition' | 'data-loss' | 'internal'.
+   */
   async function generateJson({
     apiKey,
     model,
+    fallbackModels = [],
+    onModelUsed,
     systemInstruction,
     parts,
     schema,
@@ -50,17 +93,24 @@ function createGeminiClient({ logger, recordFailure, fetchImpl = globalThis.fetc
         temperature: 0.2,
       },
     })
-    const metadata = { ...requestMetadata, requestBodyBytes: Buffer.byteLength(body) }
+    const models = [model, ...fallbackModels.filter(candidate => candidate && candidate !== model)]
+    const metadata = { ...requestMetadata, requestBodyBytes: Buffer.byteLength(body), modelsTried: [] }
     const attempts = []
     let failure = null
+    let modelIndex = 0
+    let attemptsOnModel = 0
+    const callStartedAt = Date.now()
 
     for (let attempt = 1; attempt <= GEMINI.maxAttempts; attempt += 1) {
+      const currentModel = models[modelIndex]
+      if (!metadata.modelsTried.includes(currentModel)) metadata.modelsTried.push(currentModel)
+      attemptsOnModel += 1
       const startedAt = Date.now()
       let response = null
 
       try {
         response = await timedFetch(
-          `${GEMINI.baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          `${GEMINI.baseUrl}/v1beta/models/${encodeURIComponent(currentModel)}:generateContent`,
           { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body },
           GEMINI.generationTimeoutMs,
         )
@@ -74,8 +124,13 @@ function createGeminiClient({ logger, recordFailure, fetchImpl = globalThis.fetc
       }
 
       if (response?.ok) {
-        attempts.push({ attempt, outcome: 'success', httpStatus: response.status, category: 'success', durationMs: Date.now() - startedAt })
-        if (attempt > 1) logger.info('Gemini generation recovered after retry.', { uid, operation, model, attempt, ...context })
+        const durationMs = Date.now() - startedAt
+        attempts.push({ attempt, model: currentModel, outcome: 'success', httpStatus: response.status, category: 'success', durationMs })
+        // One structured line per successful call, for monitoring latency, retries and fallbacks.
+        logger.info('Gemini generation succeeded.', {
+          uid, operation, model: currentModel, primaryModel: model, usedFallback: currentModel !== model,
+          attempts: attempt, durationMs, totalDurationMs: Date.now() - callStartedAt, ...context,
+        })
 
         let payload
         try {
@@ -83,40 +138,66 @@ function createGeminiClient({ logger, recordFailure, fetchImpl = globalThis.fetc
         } catch {
           throw new AppError('data-loss', 'Gemini returned a response that could not be read.')
         }
-        return extractJson(payload)
+        const value = extractJson(payload)
+        if (onModelUsed) onModelUsed(currentModel)
+        return value
       }
 
       if (response) failure = await readFailure(response)
       const durationMs = Date.now() - startedAt
-      attempts.push({ attempt, outcome: 'failed', httpStatus: failure?.httpStatus || null, category: failure?.category || 'unknown', durationMs })
+      attempts.push({ attempt, model: currentModel, outcome: 'failed', httpStatus: failure?.httpStatus || null, category: failure?.category || 'unknown', durationMs })
 
       const retryable = failure?.httpStatus == null || GEMINI.retryableStatuses.has(failure.httpStatus)
-      const delayMs = retryable && attempt < GEMINI.maxAttempts ? retryDelayMs(attempt) : 0
+      const switchModel = GEMINI.fallbackStatuses.has(failure?.httpStatus)
+        && modelIndex < models.length - 1
+        && attemptsOnModel >= GEMINI.attemptsBeforeFallback
+        && attempt < GEMINI.maxAttempts
+      // No wait when switching: the fallback model's capacity is independent of the busy one.
+      // Otherwise wait our own back-off, or longer if Gemini asked for it (capped).
+      const askedDelayMs = Math.min(failure?.retryAfterMs || 0, GEMINI.maxRetryAfterMs)
+      const delayMs = switchModel || !retryable || attempt >= GEMINI.maxAttempts
+        ? 0
+        : Math.max(retryDelayMs(attemptsOnModel), askedDelayMs)
 
       logger.warn('Gemini generation attempt failed.', {
-        uid, operation, model, attempt, maxAttempts: GEMINI.maxAttempts,
+        uid, operation, model: currentModel, primaryModel: model, attempt, maxAttempts: GEMINI.maxAttempts,
         httpStatus: failure?.httpStatus || null,
         providerStatus: failure?.providerStatus || null,
         providerReason: failure?.providerReason || null,
         category: failure?.category || 'unknown',
         safeMessage: failure?.safeMessage || null,
-        durationMs, retrying: delayMs > 0, retryDelayMs: delayMs || null, ...context,
+        durationMs,
+        retrying: switchModel || delayMs > 0,
+        retryDelayMs: delayMs || null,
+        nextModel: switchModel ? models[modelIndex + 1] : null,
+        ...context,
       })
 
+      if (switchModel) {
+        modelIndex += 1
+        attemptsOnModel = 0
+        continue
+      }
       if (!delayMs) break
       await sleep(delayMs)
     }
 
     const diagnosticId = await recordFailure({ uid, operation, model, context, attempts, failure, requestMetadata: metadata })
+    // One error line per call that failed for good (all attempts and backup models used).
+    // The "Gemini failures" alert in ops/alerts counts this exact message.
+    logger.error('Gemini call failed after all attempts.', {
+      uid, operation, primaryModel: model, modelsTried: metadata.modelsTried, attempts: attempts.length,
+      httpStatus: failure?.httpStatus || null, category: failure?.category || 'unknown', diagnosticId,
+      totalDurationMs: Date.now() - callStartedAt, ...context,
+    })
     throw geminiError(failure, operation, attempts.length, diagnosticId)
   }
 
-  /** Cheap authenticated call used to check that an API key works. */
-  async function verifyKey(apiKey, uid) {
-    let response
+  /** GET request for key checks; network failures become user-facing AppErrors. */
+  async function keyCheckRequest(apiKey, uid, path) {
     try {
-      response = await timedFetch(
-        `${GEMINI.baseUrl}/v1beta/models?pageSize=1`,
+      return await timedFetch(
+        `${GEMINI.baseUrl}/v1beta/${path}`,
         { method: 'GET', headers: { 'x-goog-api-key': apiKey } },
         GEMINI.keyCheckTimeoutMs,
       )
@@ -125,10 +206,29 @@ function createGeminiClient({ logger, recordFailure, fetchImpl = globalThis.fetc
       if (error?.name === 'AbortError') throw new AppError('deadline-exceeded', 'Gemini took too long to respond. Try again.')
       throw new AppError('unavailable', 'Gemini could not be reached. Check your connection and try again.')
     }
+  }
 
-    if (!response.ok) {
+  /**
+   * Checks that an API key works and can use every model the app needs.
+   * Each `models/{id}` lookup is authenticated, so it also proves the key itself is valid.
+   *
+   * @param {string} apiKey
+   * @param {string} uid For logs only.
+   * @param {string[]} [models] Model IDs the key must be able to use; none = only check the key.
+   * @throws {AppError} 'failed-precondition' naming the model the key cannot use, or a Gemini error.
+   */
+  async function verifyKey(apiKey, uid, models = []) {
+    const paths = models.length ? models.map(model => `models/${encodeURIComponent(model)}`) : ['models?pageSize=1']
+
+    for (const [index, path] of paths.entries()) {
+      const response = await keyCheckRequest(apiKey, uid, path)
+      if (response.ok) continue
+
       const failure = await readFailure(response)
-      logger.warn('Gemini API-key validation failed.', { uid, httpStatus: failure.httpStatus, category: failure.category, safeMessage: failure.safeMessage })
+      logger.warn('Gemini API-key validation failed.', { uid, path, httpStatus: failure.httpStatus, category: failure.category, safeMessage: failure.safeMessage })
+      if (failure.httpStatus === 404 && models[index]) {
+        throw new AppError('failed-precondition', `This API key cannot use the model "${models[index]}", which Shortlyst needs. Use a key from a project with access to it.`, { reason: 'model-not-available' })
+      }
       throw geminiError(failure, 'api_key_validation', 1)
     }
   }

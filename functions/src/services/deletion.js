@@ -1,5 +1,9 @@
 'use strict'
 
+/**
+ * Full erasure of candidates, jobs and accounts: Firestore documents, Storage files and the
+ * AI-call diagnostics that belong to them.
+ */
 const { db, bucket, getAuth, FieldValue, logger, deleteRefs } = require('./firebase')
 const { fail } = require('../lib/appError')
 const { candidateResumePath, isOwnedResumePath } = require('../lib/storagePaths')
@@ -31,8 +35,22 @@ async function deleteStorageFile(path) {
   }
 }
 
-/** Deletes interviews plus their transcripts and reports. */
-async function deleteInterviews(interviewSnapshots) {
+/**
+ * Deletes the AI-call diagnostics recorded for these interviews. They hold no transcript text,
+ * only IDs and sizes, but should not outlive the interview they describe.
+ */
+async function deleteDiagnosticsForInterviews(uid, interviewIds) {
+  for (let i = 0; i < interviewIds.length; i += 30) {
+    const snapshot = await db.collection('aiRequestDiagnostics')
+      .where('ownerId', '==', uid)
+      .where('context.interviewId', 'in', interviewIds.slice(i, i + 30))
+      .get()
+    await deleteRefs(snapshot.docs.map(doc => doc.ref))
+  }
+}
+
+/** Deletes interviews plus their transcripts, reports and AI-call diagnostics. */
+async function deleteInterviews(uid, interviewSnapshots) {
   const refs = []
   interviewSnapshots.forEach(snapshot => {
     refs.push(
@@ -42,6 +60,7 @@ async function deleteInterviews(interviewSnapshots) {
     )
   })
   await deleteRefs(refs)
+  await deleteDiagnosticsForInterviews(uid, interviewSnapshots.map(snapshot => snapshot.id))
 }
 
 /**
@@ -87,7 +106,7 @@ async function deleteCandidateData(uid, candidateId) {
     db.collection('interviews').where('ownerId', '==', uid).where('candidateId', '==', candidateId).get(),
     db.collection('screeningReports').where('ownerId', '==', uid).get(),
   ])
-  await deleteInterviews(interviews.docs)
+  await deleteInterviews(uid, interviews.docs)
 
   for (const report of reports.docs) {
     const ids = report.get('candidateIds') || []
@@ -112,7 +131,7 @@ async function deleteJobData(uid, jobId) {
     db.collection('screeningReports').where('ownerId', '==', uid).where('jobId', '==', jobId).get(),
     db.collection('interviews').where('ownerId', '==', uid).where('jobId', '==', jobId).get(),
   ])
-  await deleteInterviews(interviews.docs)
+  await deleteInterviews(uid, interviews.docs)
   await deleteRefs(reports.docs.map(report => report.ref))
   await ref.delete()
   return { deleted: true }
@@ -134,4 +153,4 @@ async function deleteAccountData(uid) {
   return { deleted: true }
 }
 
-module.exports = { deleteCandidateData, deleteJobData, deleteAccountData }
+module.exports = { deleteCandidateData, deleteJobData, deleteAccountData, deleteInterviews }

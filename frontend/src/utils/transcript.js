@@ -7,7 +7,7 @@ const TIMESTAMP_LINE = /^\s*\d{1,2}:\d{2}(:\d{2})?([.,]\d{1,3})?\s*-->\s*\d{1,2}
  * Plain text is returned unchanged apart from line-ending clean-up.
  */
 export function normalizeTranscriptText(raw, fileName = '') {
-  const text = String(raw || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n')
+  const text = String(raw || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const isSubtitle = /\.(vtt|srt)$/i.test(fileName) || /^WEBVTT/.test(text) || TIMESTAMP_LINE.test(text.split('\n').slice(0, 5).join('\n'))
   if (!isSubtitle) return text.trim()
 
@@ -51,6 +51,7 @@ export function transcriptSpeakers(transcript, candidateName = '') {
   return labels.length ? labels : ['Interviewer', String(candidateName).split(/\s+/)[0] || 'Candidate']
 }
 
+/** Guesses a speaker label's role: 'interviewer', 'candidate', or 'other' when it is neither. */
 export function suggestedSpeakerRole(label, candidateName = '') {
   const normalized = label.toLowerCase()
   const nameParts = String(candidateName).toLowerCase().split(/\s+/).filter(Boolean)

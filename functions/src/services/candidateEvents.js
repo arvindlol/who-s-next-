@@ -3,7 +3,7 @@
 const { db, FieldValue, logger } = require('./firebase')
 const { nextCandidateStage, normalizeCandidateStage } = require('../lib/statuses')
 
-const SYSTEM_ACTOR = 'Who’s Next'
+const SYSTEM_ACTOR = 'Shortlyst'
 
 /**
  * Moves a candidate forward after a workflow event and writes a timeline entry.

@@ -1,6 +1,9 @@
+/**
+ * Candidate profile dialog: details, resume, stage, feedback, quick emails and timeline.
+ */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Detail, Modal, ModalHead, SkillList, StageSelect, StatusBadge } from './parts.jsx'
+import { Detail, Modal, ModalHead, ResumeLink, SkillList, StageSelect, StatusBadge } from './parts.jsx'
 import { subscribeToActivity } from '../../services/candidates.js'
 import { averageRating, isStale } from '../../utils/candidateModel.js'
 import { EMAIL_TEMPLATES, buildMailto } from '../../utils/email.js'
@@ -11,6 +14,7 @@ function stars(value) {
   return '★'.repeat(full) + '☆'.repeat(5 - full)
 }
 
+/** Profile dialog of one candidate. */
 export default function CandidateProfileModal({
   candidate,
   stageBusy,
@@ -86,8 +90,8 @@ export default function CandidateProfileModal({
 
         <Detail label="Resume">
           <strong>
-            {uploading ? 'Uploading resume…' : hasResume && candidate.resumeUrl ? (
-              <a href={candidate.resumeUrl} target="_blank" rel="noopener noreferrer">{candidate.resumeName || 'Open resume'}</a>
+            {uploading ? 'Uploading resume…' : candidate.resumePath ? (
+              <ResumeLink path={candidate.resumePath} label={candidate.resumeName || 'Open resume'} inline />
             ) : hasResume ? (candidate.resumeName || 'Resume on file') : 'No resume yet — add a PDF to screen this candidate'}
           </strong>
         </Detail>

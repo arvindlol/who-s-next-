@@ -1,0 +1,95 @@
+# Continuous integration: every pull request and every push to the main branches must pass
+# lint, unit tests, a build and a dependency audit before it can be merged or deployed.
+# Deployment stays a manual step (see the Setup and Deployment Guide).
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  functions:
+    name: Backend (Cloud Functions)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - run: npm ci
+      - name: Syntax and module check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Dependency audit (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+
+  frontend:
+    name: Web app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      # Builds with the committed development settings; the production build needs .env.production.
+      - name: Build
+        run: npm run build:dev
+      - name: Dependency audit (fails on high or critical)
+        run: npm audit --audit-level=high
+
+  emulators:
+    name: Security rules and end-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            functions/package-lock.json
+            emulator-tests/package-lock.json
+      # The Firebase emulators run on Java.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install functions (served by the emulator)
+        run: npm ci
+        working-directory: functions
+      - name: Install test tools
+        run: npm ci
+        working-directory: emulator-tests
+      - name: Firestore and Storage rules tests
+        run: npm run test:rules
+        working-directory: emulator-tests
+      - name: End-to-end workflow (Gemini mocked)
+        run: npm run test:e2e
+        working-directory: emulator-tests

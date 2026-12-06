@@ -1,0 +1,33 @@
+{
+  "displayName": "Shortlyst: nightly clean-up failed",
+  "documentation": {
+    "content": "The scheduled nightly clean-up (retention, soft deletes) reported a failure.\n\n**Check:** Cloud Scheduler job for `nightlyCleanup`, and log entries \"Nightly clean-up task failed.\". Retention deletes are required by the privacy policy, so fix and re-run (Cloud Scheduler \u2192 Force run).",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Shortlyst: nightly clean-up failed",
+      "conditionThreshold": {
+        "filter": "metric.type=\"logging.googleapis.com/user/shortlyst_cleanup_failures\" AND resource.type=\"cloud_run_revision\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "3600s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s"
+  },
+  "enabled": true
+}

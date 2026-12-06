@@ -1,6 +1,10 @@
+/**
+ * Confirmation and notice dialogs used by the Candidates page.
+ */
 import { DialogIcon, Modal } from './parts.jsx'
 import { getInitials, plural } from '../../utils/format.js'
 
+/** Asks to confirm deleting one or more candidates. */
 export function DeleteCandidatesDialog({ targets, deleting, onConfirm, onCancel }) {
   const many = targets.length > 1
 
@@ -45,6 +49,7 @@ export function DeleteCandidatesDialog({ targets, deleting, onConfirm, onCancel 
   )
 }
 
+/** Follow-up after adding a candidate: view the profile or add another. */
 export function NoticeDialog({ notice, onClose, onViewProfile, onAddAnother }) {
   return (
     <Modal small role="alertdialog" onClose={onClose} labelledBy="candidate-notice-title">

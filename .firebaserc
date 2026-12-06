@@ -1,5 +1,7 @@
 {
   "projects": {
-    "default": "interview-assistant-9afd8"
+    "default": "interview-assistant-9afd8",
+    "dev": "interview-assistant-9afd8",
+    "prod": "<prod-project-id>"
   }
 }

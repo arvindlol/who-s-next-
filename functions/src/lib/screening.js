@@ -1,5 +1,9 @@
 'use strict'
 
+/**
+ * Validation and repair of screening results returned by Gemini: scores, levels, ranking and
+ * the comparison summary are recomputed here. Pure functions.
+ */
 const { fail } = require('./appError')
 const { cleanText, textList } = require('./text')
 const { clampInt, sum } = require('./numbers')

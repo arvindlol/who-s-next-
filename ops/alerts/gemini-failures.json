@@ -1,0 +1,33 @@
+{
+  "displayName": "Shortlyst: Gemini calls failing",
+  "documentation": {
+    "content": "More than 3 AI calls failed for good (all retries and backup models used) within 15 minutes.\n\n**Check:** log entries \"Gemini call failed after all attempts.\" show the models tried and the HTTP status. 503 = Google capacity (consider other backup models in functions/.env); 429 = the user's key has no quota; 401/403 = invalid key. See the Operations Guide.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Shortlyst: Gemini calls failing",
+      "conditionThreshold": {
+        "filter": "metric.type=\"logging.googleapis.com/user/shortlyst_gemini_failures\" AND resource.type=\"cloud_run_revision\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "900s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 3,
+        "duration": "0s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s"
+  },
+  "enabled": true
+}

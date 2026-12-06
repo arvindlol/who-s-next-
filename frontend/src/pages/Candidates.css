@@ -7,7 +7,7 @@
 ===================================================== */
 
 :root {
-  --cand-accent: 60, 220, 170;
+  --cand-accent: 31, 78, 133;
   --cand-ease: cubic-bezier(.2, .8, .2, 1);
 }
 
@@ -74,7 +74,7 @@
   border: 1px solid var(--glass-line);
   border-radius: 999px;
 
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(15, 27, 45, 0.042);
   color: var(--ink);
 
   outline: none;
@@ -88,7 +88,7 @@
 }
 
 .candidate-search input:focus {
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(15, 27, 45, 0.063);
   border-color: rgba(var(--cand-accent), 0.55);
   box-shadow: 0 0 0 3px rgba(var(--cand-accent), 0.12);
 }
@@ -102,7 +102,7 @@
   padding: 1px 7px;
   border: 1px solid var(--glass-line);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15, 27, 45, 0.035);
 
   color: var(--ink-3);
   font: inherit;
@@ -117,7 +117,7 @@
   border: 1px solid var(--glass-line);
   border-radius: 999px;
 
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: rgba(15, 27, 45, 0.042);
   background-repeat: no-repeat;
   background-position: right 13px center;
   background-size: 10px;
@@ -135,7 +135,7 @@
 
 .candidate-sort option,
 .candidate-status-select option {
-  background: #0c2337;
+  background: #ffffff;
   color: #ffffff;
 }
 
@@ -145,7 +145,7 @@
 }
 
 .candidate-sort:hover {
-  background-color: rgba(255, 255, 255, 0.09);
+  background-color: rgba(15, 27, 45, 0.063);
 }
 
 .candidate-sort:focus {
@@ -160,7 +160,7 @@
   border: 1px solid var(--glass-line);
   border-radius: 999px;
 
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(15, 27, 45, 0.042);
 }
 
 .candidate-view-toggle button {
@@ -186,7 +186,7 @@
 
 .candidate-view-toggle button.is-active {
   background: rgba(var(--cand-accent), 0.22);
-  color: #d5fff0;
+  color: var(--ok-ink);
 }
 
 
@@ -217,7 +217,7 @@
   border: 1px solid var(--glass-line);
   border-radius: 999px;
 
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(15, 27, 45, 0.028);
   color: var(--ink-2);
 
   font: inherit;
@@ -237,7 +237,7 @@
 .candidate-chip--active {
   border-color: rgba(var(--cand-accent), 0.5);
   background: linear-gradient(135deg, rgba(var(--cand-accent), 0.2), rgba(var(--cand-accent), 0.08));
-  color: #8ae9c9;
+  color: var(--ok-ink);
   box-shadow: 0 4px 14px rgba(var(--cand-accent), 0.12);
 }
 
@@ -245,7 +245,7 @@
   min-width: 20px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(15, 27, 45, 0.063);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -253,7 +253,7 @@
 
 .candidate-chip--active .candidate-chip__count {
   background: rgba(var(--cand-accent), 0.25);
-  color: #d5fff0;
+  color: var(--ok-ink);
 }
 
 
@@ -279,7 +279,7 @@
 
 .bulk-bar > b {
   margin-right: auto;
-  color: #d5fff0;
+  color: var(--ok-ink);
   font-size: 13px;
 }
 
@@ -334,7 +334,7 @@
 }
 
 .candidate__name:hover .job-title {
-  color: #8ae9c9;
+  color: var(--ok-ink);
 }
 
 .candidate--new {
@@ -365,27 +365,27 @@
 }
 
 .candidate-status-select.pill--live {
-  color: #8ae9c9;
-  border-color: rgba(60, 220, 170, 0.45);
-  background-color: rgba(60, 220, 170, 0.12);
+  color: var(--ok-ink);
+  border-color: rgba(21, 128, 61, 0.36);
+  background-color: rgba(21, 128, 61, 0.096);
 }
 
 .candidate-status-select.pill--ok {
-  color: #a9d8ff;
-  border-color: rgba(100, 180, 255, 0.45);
-  background-color: rgba(100, 180, 255, 0.12);
+  color: var(--navy);
+  border-color: rgba(31, 78, 133, 0.45);
+  background-color: rgba(31, 78, 133, 0.12);
 }
 
 .candidate-status-select.pill--warn {
-  color: #ffd98a;
-  border-color: rgba(255, 200, 100, 0.45);
-  background-color: rgba(255, 200, 100, 0.12);
+  color: var(--warn-ink);
+  border-color: rgba(255, 196, 0, 0.495);
+  background-color: rgba(255, 196, 0, 0.132);
 }
 
 .candidate-status-select.pill--danger {
-  color: #ff9f9f;
-  border-color: rgba(255, 100, 100, 0.45);
-  background-color: rgba(255, 100, 100, 0.12);
+  color: var(--danger-ink);
+  border-color: rgba(220, 38, 38, 0.36);
+  background-color: rgba(220, 38, 38, 0.096);
 }
 
 .candidate-resume-state {
@@ -395,7 +395,7 @@
 }
 
 .candidate-resume-state--busy {
-  color: #ffd98a;
+  color: var(--warn-ink);
   animation: candidate-pulse 1.2s ease-in-out infinite;
 }
 
@@ -430,44 +430,44 @@
 .cand-icon-btn:hover {
   background: rgba(var(--cand-accent), 0.12);
   border-color: rgba(var(--cand-accent), 0.5);
-  color: #8ae9c9;
+  color: var(--ok-ink);
   transform: translateY(-1px);
 }
 
 .cand-icon-btn--danger {
-  border-color: rgba(255, 100, 100, 0.3);
-  color: #ff8f8f;
+  border-color: rgba(220, 38, 38, 0.24);
+  color: var(--danger-ink);
 }
 
 .cand-icon-btn--danger:hover {
-  background: rgba(255, 100, 100, 0.14);
-  border-color: rgba(255, 100, 100, 0.6);
-  color: #ff8f8f;
+  background: rgba(220, 38, 38, 0.112);
+  border-color: rgba(220, 38, 38, 0.48);
+  color: var(--danger-ink);
 }
 
 /* Scoped to the candidates page so the global .btn--danger in styles.css is untouched elsewhere. */
 .cand-panel .btn--danger,
 .cand-modal .btn--danger {
-  border-color: rgba(255, 100, 100, 0.35);
+  border-color: rgba(220, 38, 38, 0.28);
   background: transparent;
-  color: #ff8f8f;
+  color: var(--danger-ink);
 }
 
 .cand-panel .btn--danger:hover:not(:disabled),
 .cand-modal .btn--danger:hover:not(:disabled) {
-  background: rgba(255, 100, 100, 0.12);
+  background: rgba(220, 38, 38, 0.096);
 }
 
 .cand-modal .btn--danger.btn--danger-solid {
-  background: rgba(255, 100, 100, 0.16);
-  border-color: rgba(255, 100, 100, 0.6);
-  color: #ffb4b4;
+  background: rgba(220, 38, 38, 0.128);
+  border-color: rgba(220, 38, 38, 0.48);
+  color: var(--danger-ink);
   font-weight: 700;
 }
 
 .cand-modal .btn--danger.btn--danger-solid:hover:not(:disabled) {
-  background: rgba(255, 100, 100, 0.28);
-  box-shadow: 0 8px 22px rgba(255, 100, 100, 0.18);
+  background: rgba(220, 38, 38, 0.224);
+  box-shadow: 0 8px 22px rgba(220, 38, 38, 0.101);
 }
 
 .cand-panel .btn:disabled,
@@ -501,15 +501,15 @@
 }
 
 .candidate-tag--rating {
-  color: #ffd98a;
-  border-color: rgba(255, 200, 100, 0.4);
-  background: rgba(255, 200, 100, 0.1);
+  color: var(--warn-ink);
+  border-color: rgba(255, 196, 0, 0.44);
+  background: rgba(255, 196, 0, 0.11);
 }
 
 .candidate-tag--stale {
-  color: #ff9f9f;
-  border-color: rgba(255, 100, 100, 0.4);
-  background: rgba(255, 100, 100, 0.1);
+  color: var(--danger-ink);
+  border-color: rgba(220, 38, 38, 0.32);
+  background: rgba(220, 38, 38, 0.08);
 }
 
 
@@ -538,7 +538,7 @@
   border: 1px solid var(--glass-line);
   border-radius: var(--radius-md);
 
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(15, 27, 45, 0.017);
   transition: background .15s, border-color .15s;
 }
 
@@ -577,14 +577,14 @@
   border: 1px solid var(--glass-line);
   border-radius: 12px;
 
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15, 27, 45, 0.035);
   cursor: grab;
 
   transition: background .15s, border-color .15s, transform .15s var(--cand-ease);
 }
 
 .board-card:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(15, 27, 45, 0.056);
   border-color: rgba(var(--cand-accent), 0.45);
   transform: translateY(-1px);
 }
@@ -680,17 +680,17 @@
 }
 
 .candidate-dialog-icon--danger {
-  color: #ff9f9f;
-  border-color: rgba(255, 100, 100, 0.4);
-  background: rgba(255, 100, 100, 0.1);
-  box-shadow: 0 0 0 8px rgba(255, 100, 100, 0.05);
+  color: var(--danger-ink);
+  border-color: rgba(220, 38, 38, 0.32);
+  background: rgba(220, 38, 38, 0.08);
+  box-shadow: 0 0 0 8px rgba(220, 38, 38, 0.028);
 }
 
 .candidate-dialog-icon--success {
-  color: #8ae9c9;
-  border-color: rgba(60, 220, 170, 0.45);
-  background: rgba(60, 220, 170, 0.12);
-  box-shadow: 0 0 0 8px rgba(60, 220, 170, 0.05);
+  color: var(--ok-ink);
+  border-color: rgba(21, 128, 61, 0.36);
+  background: rgba(21, 128, 61, 0.096);
+  box-shadow: 0 0 0 8px rgba(21, 128, 61, 0.028);
   animation: candidate-pop .45s var(--cand-ease);
 }
 
@@ -711,7 +711,7 @@
   border: 1px solid var(--glass-line);
   border-radius: var(--radius-md);
 
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(15, 27, 45, 0.028);
   text-align: left;
 }
 
@@ -724,11 +724,11 @@
   align-items: center;
   justify-content: center;
 
-  border: 1px solid rgba(255, 100, 100, 0.35);
+  border: 1px solid rgba(220, 38, 38, 0.28);
   border-radius: 50%;
 
-  background: rgba(255, 100, 100, 0.1);
-  color: #ff9f9f;
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--danger-ink);
 
   font-size: 13px;
   font-weight: 700;
@@ -760,7 +760,7 @@
   border: 1px solid var(--glass-line);
   border-radius: var(--radius-md);
 
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(15, 27, 45, 0.021);
   text-align: left;
 }
 
@@ -840,7 +840,7 @@
   border: 1px solid var(--glass-line);
   border-radius: var(--radius-md);
 
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15, 27, 45, 0.035);
   color: var(--ink);
 
   outline: none;
@@ -854,7 +854,7 @@
 }
 
 .cand-form-grid .field textarea:focus {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(15, 27, 45, 0.056);
   border-color: rgba(var(--cand-accent), 0.55);
   box-shadow: 0 0 0 3px rgba(var(--cand-accent), 0.12);
 }
@@ -863,12 +863,12 @@
   margin-top: 18px;
   padding: 12px 14px;
 
-  border: 1px solid rgba(255, 100, 100, 0.35);
+  border: 1px solid rgba(220, 38, 38, 0.28);
   border-left-width: 3px;
   border-radius: var(--radius-md);
 
-  background: rgba(255, 100, 100, 0.08);
-  color: #ff9f9f;
+  background: rgba(220, 38, 38, 0.064);
+  color: var(--danger-ink);
 
   font-size: 13px;
   line-height: 1.5;
@@ -895,7 +895,7 @@
   border: 1px solid var(--glass-line);
   border-radius: 999px;
 
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15, 27, 45, 0.035);
   color: var(--ink-2);
 
   font: inherit;
@@ -906,7 +906,7 @@
 }
 
 .email-suggest button strong {
-  color: #8ae9c9;
+  color: var(--ok-ink);
   font-weight: 650;
 }
 
@@ -925,9 +925,9 @@
 
   padding: 14px;
 
-  border: 1.5px dashed rgba(255, 255, 255, 0.22);
+  border: 1.5px dashed rgba(15, 27, 45, 0.154);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(15, 27, 45, 0.017);
 
   color: var(--ink-3);
   font-size: 13px;
@@ -941,9 +941,9 @@
 }
 
 .resume-upload-box--drag {
-  border-color: rgba(60, 220, 170, 0.7);
-  background: rgba(60, 220, 170, 0.1);
-  color: #8ae9c9;
+  border-color: rgba(21, 128, 61, 0.56);
+  background: rgba(21, 128, 61, 0.08);
+  color: var(--ok-ink);
   transform: scale(1.01);
 }
 
@@ -974,13 +974,13 @@
   border: 1px solid var(--glass-line);
   border-radius: var(--radius-md);
 
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(15, 27, 45, 0.021);
   transition: background .15s, border-color .15s;
 }
 
 .candidate-detail:hover {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(15, 27, 45, 0.035);
+  border-color: rgba(15, 27, 45, 0.112);
 }
 
 .candidate-detail > span {
@@ -998,10 +998,10 @@
 }
 
 .candidate-detail a:not(.btn) {
-  color: #8ae9c9;
+  color: var(--ok-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(138, 233, 201, 0.4);
+  text-decoration-color: var(--ok-ink);
 }
 
 .candidate-detail a:not(.btn):hover {
@@ -1022,12 +1022,12 @@
   margin: 0 0 18px;
   padding: 12px 14px;
 
-  border: 1px solid rgba(255, 200, 100, 0.4);
+  border: 1px solid rgba(255, 196, 0, 0.44);
   border-left-width: 3px;
   border-radius: var(--radius-md);
 
-  background: rgba(255, 200, 100, 0.08);
-  color: #ffd98a;
+  background: rgba(255, 196, 0, 0.088);
+  color: var(--warn-ink);
 
   font-size: 13px;
   line-height: 1.5;
@@ -1063,14 +1063,14 @@
 }
 
 .rating-input button:hover {
-  color: #ffd98a;
+  color: var(--warn-ink);
   transform: translateY(-1px);
 }
 
 .rating-input button.is-on {
-  color: #ffd98a;
-  border-color: rgba(255, 200, 100, 0.5);
-  background: rgba(255, 200, 100, 0.14);
+  color: var(--warn-ink);
+  border-color: rgba(255, 196, 0, 0.55);
+  background: rgba(255, 196, 0, 0.154);
 }
 
 .feedback-input {
@@ -1082,7 +1082,7 @@
   border: 1px solid var(--glass-line);
   border-radius: var(--radius-md);
 
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15, 27, 45, 0.035);
   color: var(--ink);
 
   outline: none;
@@ -1098,7 +1098,7 @@
 }
 
 .feedback-input:focus {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(15, 27, 45, 0.056);
   border-color: rgba(var(--cand-accent), 0.55);
   box-shadow: 0 0 0 3px rgba(var(--cand-accent), 0.12);
 }
@@ -1128,18 +1128,18 @@
   margin-top: 6px;
 
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.35);
+  background: rgba(15, 27, 45, 0.245);
 }
 
 .timeline__item--status .timeline__dot,
 .timeline__item--created .timeline__dot {
-  background: #3cdcaa;
-  box-shadow: 0 0 0 3px rgba(60, 220, 170, 0.18);
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.101);
 }
 
 .timeline__item--feedback .timeline__dot {
-  background: #ffd98a;
-  box-shadow: 0 0 0 3px rgba(255, 200, 100, 0.18);
+  background: var(--yellow);
+  box-shadow: 0 0 0 3px rgba(255, 196, 0, 0.139);
 }
 
 .timeline__item p {
@@ -1151,7 +1151,7 @@
 }
 
 .timeline__stars {
-  color: #ffd98a;
+  color: var(--warn-ink);
   letter-spacing: 1px;
 }
 
@@ -1193,13 +1193,13 @@
   border: 1px solid var(--glass-line);
   border-radius: 14px;
 
-  background: rgba(12, 35, 55, 0.97);
+  background: #ffffff;
   color: var(--ink);
 
   font-size: 13px;
   line-height: 1.45;
 
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 16px 44px rgba(15, 27, 45, 0.12);
   pointer-events: auto;
   animation: toast-in .25s var(--cand-ease);
 }
@@ -1209,21 +1209,21 @@
   to   { opacity: 1; transform: none; }
 }
 
-.toast--success { border-color: rgba(60, 220, 170, 0.4); }
-.toast--error   { border-color: rgba(255, 100, 100, 0.5); }
+.toast--success { border-color: rgba(21, 128, 61, 0.32); }
+.toast--error   { border-color: rgba(220, 38, 38, 0.4); }
 
 .toast__dot {
   width: 8px;
   height: 8px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #3cdcaa;
-  box-shadow: 0 0 0 4px rgba(60, 220, 170, 0.18);
+  background: var(--ok);
+  box-shadow: 0 0 0 4px rgba(21, 128, 61, 0.101);
 }
 
 .toast--error .toast__dot {
-  background: #ff8f8f;
-  box-shadow: 0 0 0 4px rgba(255, 100, 100, 0.18);
+  background: var(--danger);
+  box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.101);
 }
 
 .toast__text {
@@ -1236,11 +1236,11 @@
   flex-shrink: 0;
   padding: 6px 14px;
 
-  border: 1px solid rgba(60, 220, 170, 0.45);
+  border: 1px solid rgba(21, 128, 61, 0.36);
   border-radius: 999px;
 
-  background: rgba(60, 220, 170, 0.1);
-  color: #8ae9c9;
+  background: rgba(21, 128, 61, 0.08);
+  color: var(--ok-ink);
 
   font: inherit;
   font-size: 12px;
@@ -1250,7 +1250,7 @@
 }
 
 .toast__action:hover {
-  background: rgba(60, 220, 170, 0.22);
+  background: rgba(21, 128, 61, 0.176);
 }
 
 .toast__close {
@@ -1437,10 +1437,25 @@
 }
 
 .candidate-resume-state--missing {
-  color: #ffd27a;
+  color: var(--warn-ink);
 }
 
 .cand-form-grid .field small.hint {
   display: block;
   margin-top: 6px;
+}
+/* Text-style button, used where a link would sit inside a sentence (e.g. "Open resume"). */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  cursor: progress;
+  opacity: 0.7;
 }

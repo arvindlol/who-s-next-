@@ -1,5 +1,6 @@
 // Workflow vocabularies. Mirrors functions/src/lib/statuses.js — keep both in sync.
 
+/** Candidate pipeline stages, in order. Also listed in firestore.rules (knownStage). */
 export const CANDIDATE_STAGES = [
   'Screening',
   'Resume Reviewed',
@@ -35,6 +36,7 @@ export function stageTone(stage = '') {
   return 'warn'
 }
 
+/** Interview statuses, in workflow order. */
 export const INTERVIEW_STATUS = {
   PLAN_NEEDED: 'plan_needed',
   PLAN_READY: 'plan_ready',
@@ -44,34 +46,28 @@ export const INTERVIEW_STATUS = {
   DECIDED: 'decided',
 }
 
+/** The five interview steps shown in progress displays; `ai` marks steps Gemini helps with. */
 export const INTERVIEW_STEPS = [
   { n: 1, title: 'Create plan', desc: 'Build questions from the role, resume and screening evidence.', ai: true },
   { n: 2, title: 'Review & approve', desc: 'Edit the questions and approve the interview plan.', ai: false },
-  { n: 3, title: 'Interview takes place', desc: 'You run it outside Who’s Next using the approved plan.', ai: false },
+  { n: 3, title: 'Interview takes place', desc: 'You run it outside Shortlyst using the approved plan.', ai: false },
   { n: 4, title: 'Add transcript', desc: 'Paste the transcript of the completed interview.', ai: false },
   { n: 5, title: 'Final report', desc: 'Review evidence and scores, then record your decision.', ai: true },
 ]
 
+/** Hiring decisions the recruiter can record (value sent to the backend, label shown). */
 export const DECISIONS = [
   { value: 'offer', label: 'Move to offer' },
   { value: 'another', label: 'Another interview' },
   { value: 'reject', label: 'Do not progress' },
 ]
 
-const LEGACY_INTERVIEW_STATUSES = {
-  draft: 'plan_needed',
-  approved: 'plan_approved',
-  scheduled: 'plan_approved',
-  invited: 'plan_approved',
-  in_progress: 'plan_approved',
-  awaiting_transcript: 'plan_approved',
-  completed: 'transcript_submitted',
-  reviewed: 'decided',
-}
-
+/**
+ * Status key of an interview (`plan_needed` when missing). Older status names are converted by
+ * the data migration (functions/scripts/migrate-v2.js), so only current values appear here.
+ */
 export function interviewStatusKey(value) {
-  const key = String(value || 'plan_needed').trim().toLowerCase().replace(/[\s-]+/g, '_')
-  return LEGACY_INTERVIEW_STATUSES[key] || key
+  return String(value || INTERVIEW_STATUS.PLAN_NEEDED).trim().toLowerCase()
 }
 
 /** Label, colour, workflow step and next action for an interview. */

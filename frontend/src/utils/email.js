@@ -1,4 +1,6 @@
+/** Loose email check: something@something.something, no spaces. */
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** Domains suggested while typing an email address. */
 export const EMAIL_DOMAINS = ['gmail.com', 'outlook.com', 'yahoo.com', 'hotmail.com']
 
 /** Trims and lower-cases an email. No domain is ever added silently. */
@@ -6,7 +8,7 @@ export function normalizeEmail(value = '') {
   return String(value).trim().toLowerCase().replace(/\s+/g, '')
 }
 
-/** Domain suggestions while typing ("rahul" → rahul@gmail.com …); the user picks one explicitly. */
+/** Domain suggestions while typing ("alex" → alex@gmail.com …); the user picks one explicitly. */
 export function getEmailSuggestions(value = '') {
   const text = normalizeEmail(value)
   if (!text) return []
@@ -21,6 +23,7 @@ export function getEmailSuggestions(value = '') {
     .map(domain => ({ local, domain, value: `${local}@${domain}` }))
 }
 
+/** Phone number as digits only, keeping a leading "+". */
 export function normalizePhone(value = '') {
   const text = String(value).trim()
   if (!text) return ''
@@ -31,6 +34,7 @@ export function normalizePhone(value = '') {
 /** Last 10 digits, so "+91 98765 43210" and "98765 43210" count as the same number. */
 export const phoneKey = (value = '') => String(value).replace(/\D/g, '').slice(-10)
 
+/** First word of a name, or "there" (for greetings such as "Hi there"). */
 export function firstName(name = '') {
   return String(name).trim().split(/\s+/)[0] || 'there'
 }
@@ -60,6 +64,7 @@ export const EMAIL_TEMPLATES = [
   },
 ]
 
+/** mailto: link that opens the recruiter's mail app with a pre-filled email from `template`. */
 export function buildMailto(candidate, template, sender) {
   const subject = encodeURIComponent(template.subject(candidate))
   const body = encodeURIComponent(template.body(candidate, sender))

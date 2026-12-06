@@ -1,9 +1,13 @@
 'use strict'
 
+/**
+ * Validation and repair of the final interview report returned by Gemini. Pure functions.
+ */
 const { fail } = require('./appError')
 const { cleanText, comparableText } = require('./text')
 const { average, roundTo } = require('./numbers')
 const { planQuestions } = require('./plan')
+const { candidateText } = require('./speakers')
 
 const REPORT_SCHEMA_VERSION = 1
 const SUGGESTIONS = ['Move to next stage', 'Hold for further review', 'Do not progress']
@@ -25,10 +29,19 @@ function suggestionFor(overall) {
 /**
  * Validates and repairs a generated final interview report.
  * - Every plan question appears exactly once; unknown or duplicate numbers are ignored.
- * - Quotes are kept only if they really appear in the transcript (guards against invented evidence).
+ * - Quotes are kept only if they appear word for word in what the candidate said (or in the whole
+ *   transcript when it has no usable speaker labels). This guards against invented evidence and
+ *   against an interviewer's words being shown as the candidate's.
  * - Area scores, overall score and coverage are computed here, never trusted from the model.
+ * - The model's suggestion is kept, but the suggestion the scores point to is stored beside it and
+ *   `suggestion.mismatch` is set when they disagree, so the page can warn the recruiter.
+ *
+ * @param {object} raw Parsed model output.
+ * @param {object} plan The approved plan.
+ * @param {string} transcript The saved transcript.
+ * @param {{ candidateName?: string }} [options]
  */
-function normalizeFinalReport(raw, plan, transcript) {
+function normalizeFinalReport(raw, plan, transcript, { candidateName = '' } = {}) {
   if (!raw || typeof raw !== 'object') fail('data-loss', 'Gemini returned an empty report.')
 
   const summary = cleanText(raw.summary, 2000)
@@ -37,7 +50,9 @@ function normalizeFinalReport(raw, plan, transcript) {
   const questionsInPlan = planQuestions(plan)
   if (questionsInPlan.length === 0) fail('failed-precondition', 'The approved plan has no questions.')
 
-  const comparableTranscript = ` ${comparableText(transcript)} `
+  const candidateOnly = candidateText(transcript, candidateName)
+  const quoteSource = candidateOnly ?? transcript
+  const comparableTranscript = ` ${comparableText(quoteSource)} `
   const verifiedQuote = quote => {
     const text = cleanText(quote, 400).replace(/^["“']+|["”']+$/g, '')
     const comparable = comparableText(text)
@@ -100,7 +115,9 @@ function normalizeFinalReport(raw, plan, transcript) {
   })).filter(item => item.title)
 
   const rawLabel = cleanText(raw.suggestion?.label, 60).toLowerCase()
-  const suggestionLabel = SUGGESTIONS.find(label => label.toLowerCase() === rawLabel) || suggestionFor(overallScore)
+  const modelLabel = SUGGESTIONS.find(label => label.toLowerCase() === rawLabel) || null
+  const scoreLabel = suggestionFor(overallScore)
+  const suggestionLabel = modelLabel || scoreLabel
 
   const quotedAnswers = questions.filter(question => question.quote).length
   const coverage = askedQuestions / questions.length
@@ -123,7 +140,12 @@ function normalizeFinalReport(raw, plan, transcript) {
     suggestion: {
       label: suggestionLabel,
       note: cleanText(raw.suggestion?.note, 300),
+      // What the computed scores alone point to, and whether the model's label disagrees with it.
+      scoreLabel,
+      mismatch: Boolean(modelLabel) && overallScore !== null && modelLabel !== scoreLabel,
     },
+    // 'candidate' when quotes were checked against the candidate's own lines only.
+    quotesCheckedAgainst: candidateOnly === null ? 'transcript' : 'candidate',
     evidenceStrength: {
       level: evidenceLevel,
       note: cleanText(raw.evidenceStrength?.note, 300),

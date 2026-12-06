@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Who's Next — Firestore security rules.
+// Shortlyst — Firestore security rules.
 // Clients may write only their own profile, jobs, candidates and candidate activity, with validated
 // fields. Everything AI-generated or workflow-related (screenings, interviews, transcripts, reports)
 // is written by Cloud Functions (Admin SDK bypasses these rules) and is read-only for its owner.
@@ -49,6 +49,18 @@ service cloud.firestore {
       return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
     }
 
+    // On update: `field` keeps the value it had (or stays absent).
+    function unchanged(field) {
+      return (field in resource.data) ? (field in incoming() && incoming()[field] == resource.data[field]) : !(field in incoming());
+    }
+
+    // Candidate pipeline stages. Mirrors CANDIDATE_STAGES in functions/src/lib/statuses.js and
+    // frontend/src/constants/statuses.js — keep all three in sync.
+    function knownStage(value) {
+      return value in ['Screening', 'Resume Reviewed', 'JD Matched', 'Shortlisted', 'Interview Pending',
+        'Interview Scheduled', 'Interview Ready', 'Offer', 'Hired', 'Rejected'];
+    }
+
     // ---------- users ----------
     match /users/{userId} {
       function validUser() {
@@ -85,21 +97,29 @@ service cloud.firestore {
           && data.status in ['uploading', 'ready', 'failed', 'deleted']
           && optionalTimestamp(data, 'closedAt')
           && optionalString(data, 'closedBy', 128)
-          && optionalString(data, 'closeReason', 500);
+          && optionalString(data, 'closeReason', 500)
+          && optionalTimestamp(data, 'createdAt')
+          && optionalTimestamp(data, 'updatedAt')
+          && optionalTimestamp(data, 'deletedAt');
       }
 
       allow read: if ownsExisting();
       allow create: if signedIn() && validJob() && incoming().status == 'uploading';
       allow update: if ownsExisting() && ownerUnchanged() && validJob()
         && incoming().storagePath == resource.data.storagePath
-        && incoming().createdAt == resource.data.createdAt;
-      // Full deletion (file, screenings, interviews) goes through the deleteJob function.
-      allow delete: if ownsExisting();
+        && unchanged('createdAt');
+      // Deletion goes only through the deleteJob function, which also removes the file,
+      // screenings and interviews; a direct delete would leave them behind.
+      allow delete: if false;
     }
 
     // ---------- candidates ----------
     match /candidates/{candidateId} {
       function validCandidate() {
+        return validCandidateExceptStatus() && (!('status' in incoming()) || knownStage(incoming().status));
+      }
+
+      function validCandidateExceptStatus() {
         let data = incoming();
         return data.keys().hasOnly([
             'ownerId', 'name', 'role', 'email', 'phone', 'status', 'skills',
@@ -124,14 +144,23 @@ service cloud.firestore {
           && (!('resumePath' in data) || data.resumePath == '' || data.resumePath.matches('resumes/' + uid() + '/.+'))
           && optionalNumber(data, 'ratingSum')
           && optionalNumber(data, 'ratingCount')
-          && optionalTimestamp(data, 'deletedAt');
+          && optionalTimestamp(data, 'deletedAt')
+          && optionalTimestamp(data, 'createdAt')
+          && optionalTimestamp(data, 'updatedAt')
+          && optionalTimestamp(data, 'migratedAt');
       }
 
       allow read: if ownsExisting();
       allow create: if signedIn() && validCandidate();
-      allow update: if ownsExisting() && ownerUnchanged() && validCandidate();
-      // Full deletion (resume, interviews, reports, activity) goes through the deleteCandidate function.
-      allow delete: if ownsExisting();
+      // A stage written by an older version may stay as it is until the stage is changed.
+      // The field checks run once: evaluating them twice (once per alternative) exceeded
+      // Firestore's limit of 1,000 expressions per request and refused valid edits.
+      allow update: if ownsExisting() && ownerUnchanged() && unchanged('createdAt')
+        && validCandidateExceptStatus()
+        && (!('status' in incoming()) || knownStage(incoming().status) || incoming().status == resource.data.status);
+      // Deletion goes only through the deleteCandidate function (soft delete first, via `deletedAt`),
+      // which also removes the resume, interviews, reports and activity.
+      allow delete: if false;
 
       // Timeline entries: append-only audit trail, readable by the candidate's owner.
       match /activity/{activityId} {

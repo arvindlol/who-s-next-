@@ -26,11 +26,11 @@ test('CSV cells defuse spreadsheet formulas', () => {
 })
 
 test('emails are never completed silently; suggestions are offered instead', () => {
-  assert.equal(normalizeEmail('  Rahul@Example.COM '), 'rahul@example.com')
-  assert.equal(normalizeEmail('rahul'), 'rahul', 'no @gmail.com appended')
-  assert.deepEqual(getEmailSuggestions('rahul').map(item => item.value).slice(0, 2), ['rahul@gmail.com', 'rahul@outlook.com'])
-  assert.deepEqual(getEmailSuggestions('rahul@company.com'), [])
-  assert.equal(EMAIL_PATTERN.test('rahul'), false)
+  assert.equal(normalizeEmail('  Alex@Example.COM '), 'alex@example.com')
+  assert.equal(normalizeEmail('alex'), 'alex', 'no @gmail.com appended')
+  assert.deepEqual(getEmailSuggestions('alex').map(item => item.value).slice(0, 2), ['alex@gmail.com', 'alex@outlook.com'])
+  assert.deepEqual(getEmailSuggestions('alex@company.com'), [])
+  assert.equal(EMAIL_PATTERN.test('alex'), false)
 })
 
 test('phone helpers', () => {
@@ -74,8 +74,12 @@ test('follow-up reminder skips closed stages', () => {
 test('stage and interview status helpers', () => {
   assert.equal(normalizeStage('dropped'), 'Rejected')
   assert.equal(stageTone('Hired'), 'live')
-  assert.equal(interviewStatusKey('approved'), 'plan_approved')
+  assert.equal(interviewStatusKey(undefined), 'plan_needed')
   assert.equal(interviewStatusDetails({ id: 'i1', status: 'plan_approved' }).step, 3)
+  assert.deepEqual(
+    interviewStatusDetails({ id: 'i1', status: 'transcript_submitted' }),
+    { label: 'Transcript added', tone: 'warn', step: 4, action: 'Generate report', to: '/interviews/i1/transcript' },
+  )
   assert.equal(interviewStatusDetails({ id: 'i1', status: 'report_ready' }).to, '/interviews/i1/report')
   assert.equal(interviewStatusDetails({ id: 'i1', status: 'decided', decision: 'reject' }).tone, 'danger')
   assert.equal(isInterviewPending('plan_ready'), true)
@@ -87,4 +91,13 @@ test('callable errors show the server message when it is safe to', () => {
   assert.match(callableErrorMessage({ code: 'functions/unauthenticated' }), /sign in/i)
   assert.match(callableErrorMessage({ code: 'functions/not-found', message: 'x' }, 'fallback'), /x|not deployed/)
   assert.equal(callableErrorMessage({ code: 'weird' }, 'Fallback text'), 'Fallback text')
+})
+
+test('elapsed time is shown as minutes and seconds', async () => {
+  const { formatElapsed, resultScore } = await import('../src/utils/format.js')
+  assert.equal(formatElapsed(0), '0:00')
+  assert.equal(formatElapsed(83), '1:23')
+  assert.equal(formatElapsed(-4), '0:00')
+  assert.equal(resultScore({ matchScore: 72 }), 72)
+  assert.equal(resultScore({ score: 40 }), 40)
 })

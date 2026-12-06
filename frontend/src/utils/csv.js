@@ -7,12 +7,12 @@ export function csvCell(value) {
 
 /** CSV text with a BOM so Excel opens UTF-8 correctly. */
 export function buildCsv(rows) {
-  return '﻿' + rows.map(row => row.map(csvCell).join(',')).join('\r\n')
+  return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n')
 }
 
 /** Small CSV reader that understands quotes, escaped quotes, commas and line breaks in cells. */
 export function parseCsv(input) {
-  const text = String(input || '').replace(/^﻿/, '')
+  const text = String(input || '').replace(/^\uFEFF/, '')
   const rows = []
   let row = []
   let cell = ''
