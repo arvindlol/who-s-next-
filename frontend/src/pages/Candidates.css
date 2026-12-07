@@ -445,23 +445,27 @@
   color: #ff8f8f;
 }
 
-.btn--danger {
+/* Scoped to the candidates page so the global .btn--danger in styles.css is untouched elsewhere. */
+.cand-panel .btn--danger,
+.cand-modal .btn--danger {
   border-color: rgba(255, 100, 100, 0.35);
+  background: transparent;
   color: #ff8f8f;
 }
 
-.btn--danger:hover:not(:disabled) {
+.cand-panel .btn--danger:hover:not(:disabled),
+.cand-modal .btn--danger:hover:not(:disabled) {
   background: rgba(255, 100, 100, 0.12);
 }
 
-.btn--danger.btn--danger-solid {
+.cand-modal .btn--danger.btn--danger-solid {
   background: rgba(255, 100, 100, 0.16);
   border-color: rgba(255, 100, 100, 0.6);
   color: #ffb4b4;
   font-weight: 700;
 }
 
-.btn--danger.btn--danger-solid:hover:not(:disabled) {
+.cand-modal .btn--danger.btn--danger-solid:hover:not(:disabled) {
   background: rgba(255, 100, 100, 0.28);
   box-shadow: 0 8px 22px rgba(255, 100, 100, 0.18);
 }
@@ -619,7 +623,7 @@
   text-align: center;
 }
 
-.modal__actions--split {
+.cand-modal .modal__actions--split {
   justify-content: space-between;
 }
 
@@ -1351,12 +1355,12 @@
     flex: 1;
   }
 
-  .modal__actions,
-  .modal__actions--split {
+  .cand-modal .modal__actions,
+  .cand-modal .modal__actions--split {
     flex-direction: column-reverse;
   }
 
-  .modal__actions .btn,
+  .cand-modal .modal__actions .btn,
   .cand-actions-group,
   .cand-actions-group .btn {
     width: 100%;
@@ -1411,6 +1415,7 @@
     transition: none;
   }
 }
+
 
 /* Dashboard header: intro on the left, stat tiles in a glass panel on the right */
 .jobs-page__head {
@@ -1499,5 +1504,34 @@ button.cand-hero-tile:focus-visible {
   .cand-hero-stats {
     grid-template-columns: 1fr;
     flex-basis: 100%;
-  }
+  }}
+
+/* ================================
+   Skills and resume hints (unified version)
+================================ */
+
+.candidate-skill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.candidate-skill {
+  padding: 2px 8px;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.candidate-resume-state--missing {
+  color: #ffd27a;
+}
+
+.cand-form-grid .field small.hint {
+  display: block;
+  margin-top: 6px;
+
 }
