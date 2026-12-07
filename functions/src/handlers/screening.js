@@ -1,5 +1,8 @@
 'use strict'
 
+/**
+ * Callable function that screens 1–5 resumes against a job description with Gemini.
+ */
 const { callable } = require('./callable')
 const { AppError } = require('../lib/appError')
 const { requireDocumentId, requireCandidateIds, requireClientDocumentId } = require('../lib/validation')
@@ -7,7 +10,7 @@ const { normalizeScreeningResult } = require('../lib/screening')
 const { displayFileName } = require('../lib/storagePaths')
 const { generateWithValidationRetry } = require('../lib/validationRetry')
 const prompts = require('../lib/prompts')
-const { MODELS, USE_GEMINI_MOCK, PROMPT_VERSIONS } = require('../config')
+const { MODELS, FALLBACK_MODELS, USE_GEMINI_MOCK, PROMPT_VERSIONS, FUNCTION_TIMEOUTS } = require('../config')
 const { mockScreening } = require('../gemini/mock')
 const { db, FieldValue, logger } = require('../services/firebase')
 const { gemini, recordInvalidResponse } = require('../services/gemini')
@@ -21,7 +24,7 @@ const { loadOwnedJob, loadOwnedCandidates, downloadPdf } = require('../services/
  * this function runs. On success the report is `completed`; on failure the document is removed.
  */
 const runScreening = callable('runScreening', {
-  timeoutSeconds: 1800,
+  timeoutSeconds: FUNCTION_TIMEOUTS.screening,
   memory: '1GiB',
   secrets: [ENCRYPTION_SECRET],
 }, async (data, { uid }) => {
@@ -37,6 +40,8 @@ const runScreening = callable('runScreening', {
   ])
   const apiKey = await getApiKey(uid)
   const model = MODELS.screening
+  // The model that actually answered; differs from `model` when a fallback was used.
+  let modelUsed = model
 
   const reportRef = db.collection('screeningReports').doc(reportId)
   await reportRef.create({
@@ -88,6 +93,8 @@ const runScreening = callable('runScreening', {
         : gemini.generateJson({
           apiKey,
           model,
+          fallbackModels: FALLBACK_MODELS.screening,
+          onModelUsed: used => { modelUsed = used },
           systemInstruction: prompts.SCREENING_SYSTEM_INSTRUCTION,
           parts: [{ text: task + correction }, ...pdf.parts],
           schema: prompts.SCREENING_SCHEMA,
@@ -103,7 +110,7 @@ const runScreening = callable('runScreening', {
         })),
       normalize: raw => normalizeScreeningResult(raw, candidates),
       buildCorrection: prompts.correctionNote,
-      onInvalid: (error, attempt) => recordInvalidResponse({ uid, operation: 'screening', model, context, message: error.message, attempt }),
+      onInvalid: (error, attempt) => recordInvalidResponse({ uid, operation: 'screening', model: modelUsed, context, message: error.message, attempt }),
     })
 
     await setStage('saving')
@@ -119,6 +126,7 @@ const runScreening = callable('runScreening', {
       results,
       screeningSummary: value.screeningSummary,
       jobFilename: jobPdf.filename,
+      model: modelUsed,
       promptVersion: PROMPT_VERSIONS.screening,
       pdfTransport: pdf.mode,
       completedAt: FieldValue.serverTimestamp(),

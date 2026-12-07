@@ -1,7 +1,11 @@
+/**
+ * Table and board views of the candidate list.
+ */
 import { CANDIDATE_STAGES } from '../../constants/statuses.js'
 import { formatDate } from '../../utils/format.js'
-import { CandidateTags, SkillList, StageSelect, StatusBadge } from './parts.jsx'
+import { CandidateTags, ResumeLink, SkillList, StageSelect, StatusBadge } from './parts.jsx'
 
+/** Candidates as a table with selection, stage changes and row actions. */
 export function CandidateTable({
   candidates,
   totalFiltered,
@@ -69,8 +73,8 @@ export function CandidateTable({
                 <td className="jobs-table__actions">
                   {uploadingIds.has(candidate.id) ? (
                     <span className="candidate-resume-state candidate-resume-state--busy">Uploading…</span>
-                  ) : candidate.resumeUrl ? (
-                    <a className="btn btn--small" href={candidate.resumeUrl} target="_blank" rel="noopener noreferrer">Resume</a>
+                  ) : candidate.resumePath ? (
+                    <ResumeLink path={candidate.resumePath} />
                   ) : (
                     <span className="candidate-resume-state candidate-resume-state--missing" title="Add a PDF resume to screen this candidate">No resume</span>
                   )}
@@ -95,6 +99,7 @@ export function CandidateTable({
   )
 }
 
+/** Candidates as a board with one column per stage. */
 export function CandidateBoard({ groups, dragOverStage, highlightId, onDragOverStage, onDrop, onOpen }) {
   return (
     <div className="candidate-board" aria-label="Hiring pipeline">

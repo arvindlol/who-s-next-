@@ -99,7 +99,7 @@ export default function CandidateFormModal({
               name="name"
               value={form.name}
               onChange={update}
-              placeholder="e.g. Rahul Kumar"
+              placeholder="e.g. Alex Morgan"
               maxLength={100}
               autoComplete="off"
               autoFocus
@@ -136,7 +136,7 @@ export default function CandidateFormModal({
               onChange={update}
               onFocus={() => setEmailFocused(true)}
               onBlur={() => setEmailFocused(false)}
-              placeholder="e.g. rahul.kumar@company.com"
+              placeholder="e.g. name@example.com"
               maxLength={254}
               autoComplete="off"
               autoCapitalize="none"

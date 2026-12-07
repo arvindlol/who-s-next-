@@ -1,7 +1,13 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+/**
+ * Authentication context: current user, sign-in/up/out, password reset and email verification.
+ * Also keeps `users/{uid}` (name, email) in step with the Firebase Auth account.
+ */
+import { useEffect, useState } from 'react'
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  onIdTokenChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as fbSignOut,
@@ -9,41 +15,10 @@ import {
 } from 'firebase/auth'
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { auth, db } from './firebase.js'
+import { AuthContext } from './authContext.js'
+import { refreshVerificationState } from './emailVerification.js'
 
-const AuthContext = createContext(null)
 const cap = text => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '')
-
-export const MIN_PASSWORD_LENGTH = 6
-
-export function getAuthErrorMessage(err) {
-  if (!err) return ''
-  switch (err.code || '') {
-    case 'auth/invalid-email':
-      return 'Please enter a valid email address.'
-    case 'auth/user-not-found':
-    case 'auth/wrong-password':
-    case 'auth/invalid-credential':
-    case 'auth/invalid-login-credentials':
-      return 'Incorrect email or password. Please check your credentials.'
-    case 'auth/email-already-in-use':
-      return 'An account already exists with this email address.'
-    case 'auth/weak-password':
-      return `Password should be at least ${MIN_PASSWORD_LENGTH} characters.`
-    case 'auth/network-request-failed':
-      return 'Network connection error. Please check your internet connection.'
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please try again later.'
-    case 'auth/user-disabled':
-      return 'This account has been disabled. Please contact support.'
-    case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not enabled for this project.'
-    case 'auth/missing-email':
-      return 'Enter your email address first.'
-    default:
-      return err.message?.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?$/i, '')
-        || 'Authentication failed. Please try again.'
-  }
-}
 
 function emailPrefix(fbUser) {
   return fbUser?.email ? cap(fbUser.email.split('@')[0]) : 'User'
@@ -56,6 +31,7 @@ function formatUser(fbUser, nameOverride = '') {
     email: fbUser.email,
     displayName: nameOverride || fbUser.displayName,
     name: nameOverride || fbUser.displayName || emailPrefix(fbUser),
+    emailVerified: Boolean(fbUser.emailVerified),
     raw: fbUser,
   }
 }
@@ -78,6 +54,7 @@ async function syncUserProfile(fbUser, nameOverride = '') {
   await setDoc(ref, profile, { merge: true })
 }
 
+/** Provides the signed-in user and the auth actions to the app (read them with useAuth()). */
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -99,6 +76,34 @@ export function AuthProvider({ children }) {
     return () => unsubscribe()
   }, [])
 
+  // A refreshed ID token (for example after an API call retried for verification) can carry a new
+  // verified state; keep `user.emailVerified` in step so the banner and Profile update by themselves.
+  useEffect(() => onIdTokenChanged(auth, currentUser => {
+    setUser(previous => (previous && currentUser && previous.uid === currentUser.uid
+      && previous.emailVerified !== Boolean(currentUser.emailVerified)
+      ? formatUser(currentUser, previous.displayName || '')
+      : previous))
+  }), [])
+
+  // The verification link opens in another tab, which this session does not hear about. While the
+  // email is unverified, check again whenever the user comes back to this tab.
+  const unverified = Boolean(user && !user.emailVerified)
+  useEffect(() => {
+    if (!unverified) return undefined
+    const recheck = () => {
+      if (document.visibilityState !== 'visible') return
+      refreshVerificationState()
+        .then(verified => verified && setUser(previous => formatUser(auth.currentUser, previous?.displayName || '')))
+        .catch(() => {})
+    }
+    window.addEventListener('focus', recheck)
+    document.addEventListener('visibilitychange', recheck)
+    return () => {
+      window.removeEventListener('focus', recheck)
+      document.removeEventListener('visibilitychange', recheck)
+    }
+  }, [unverified])
+
   const signIn = async ({ email, password }) => {
     const credential = await signInWithEmailAndPassword(auth, email, password)
     const formatted = formatUser(credential.user)
@@ -117,6 +122,10 @@ export function AuthProvider({ children }) {
       }
     }
     await syncUserProfile(credential.user, cleanName)
+    // AI features need a verified email; a failed send can be retried from the banner.
+    await sendEmailVerification(credential.user).catch(err => {
+      console.warn('Verification email not sent:', err?.code || err)
+    })
     const formatted = formatUser(credential.user, cleanName)
     setUser(formatted)
     return formatted
@@ -129,11 +138,23 @@ export function AuthProvider({ children }) {
 
   const resetPassword = email => sendPasswordResetEmail(auth, email)
 
+  /** Sends the verification email again to the signed-in user. */
+  const resendVerification = () => sendEmailVerification(auth.currentUser)
+
+  /**
+   * Re-reads the account after the user clicked the verification link, and refreshes the ID token
+   * so the backend sees `email_verified: true` straight away. Resolves to the new verified state.
+   */
+  const refreshVerification = async () => {
+    const verified = await refreshVerificationState()
+    setUser(previous => formatUser(auth.currentUser, previous?.displayName || ''))
+    return verified
+  }
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut, resetPassword }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut, resetPassword, resendVerification, refreshVerification }}>
       {children}
     </AuthContext.Provider>
   )
 }
 
-export const useAuth = () => useContext(AuthContext)

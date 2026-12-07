@@ -1,6 +1,14 @@
 'use strict'
 
-const crypto = require('node:crypto')
+/**
+ * Storage of each user's Gemini API key, encrypted with AES-256-GCM (see lib/crypto.js).
+ *
+ * The encryption key lives only in Cloud Secret Manager (GEMINI_KEY_ENCRYPTION_KEY). Saving a key
+ * fails when that secret is missing: a key is never stored with weaker protection. Version-1
+ * records (encrypted with an older master key kept in Firestore) can still be read and are
+ * re-encrypted with the secret on first use.
+ */
+
 const { defineSecret } = require('firebase-functions/params')
 const { db, FieldValue, logger } = require('./firebase')
 const { fail, AppError } = require('../lib/appError')
@@ -12,7 +20,7 @@ const { parseMasterKey, encryptSecret, decryptSecret } = require('../lib/crypto'
 const ENCRYPTION_SECRET = defineSecret('GEMINI_KEY_ENCRYPTION_KEY')
 
 // Version 1 keys were encrypted with a master key stored in Firestore (systemSecrets/geminiEncryption).
-// It is still read to decrypt old records and is only created as a fallback when the secret is missing.
+// It is only read, to decrypt old records; it is never created or used for new records.
 const LEGACY_KEY_REF = () => db.collection('systemSecrets').doc('geminiEncryption')
 const CURRENT_VERSION = 2
 const LEGACY_VERSION = 1
@@ -27,29 +35,24 @@ function secretMasterKey() {
   return value ? parseMasterKey(value) : null
 }
 
-async function legacyMasterKey({ create = false } = {}) {
-  const ref = LEGACY_KEY_REF()
-  if (!create) {
-    const snapshot = await ref.get()
-    return snapshot.exists ? parseMasterKey(snapshot.get('masterKey')) : null
-  }
-
-  const encoded = await db.runTransaction(async transaction => {
-    const snapshot = await transaction.get(ref)
-    if (snapshot.exists) return snapshot.get('masterKey')
-    const newKey = crypto.randomBytes(32).toString('base64')
-    transaction.create(ref, { masterKey: newKey, algorithm: 'AES-256-GCM', version: 1, createdAt: FieldValue.serverTimestamp() })
-    return newKey
-  })
-  return parseMasterKey(encoded)
+/** Master key of version-1 records, or null when it does not exist. Read-only. */
+async function legacyMasterKey() {
+  const snapshot = await LEGACY_KEY_REF().get()
+  return snapshot.exists ? parseMasterKey(snapshot.get('masterKey')) : null
 }
 
-async function encryptForStorage(apiKey, uid) {
+/**
+ * Encrypts a key for storage with the Secret Manager key.
+ *
+ * @throws {AppError} 'failed-precondition' when GEMINI_KEY_ENCRYPTION_KEY is not configured.
+ */
+function encryptForStorage(apiKey, uid) {
   const key = secretMasterKey()
-  if (key) return encryptSecret(apiKey, key, uid, CURRENT_VERSION)
-
-  logger.warn('GEMINI_KEY_ENCRYPTION_KEY is not set; using the legacy Firestore master key.')
-  return encryptSecret(apiKey, await legacyMasterKey({ create: true }), uid, LEGACY_VERSION)
+  if (!key) {
+    logger.error('GEMINI_KEY_ENCRYPTION_KEY is not set; refusing to store an API key.')
+    fail('failed-precondition', 'Saving API keys is not available right now because the server is not fully configured. Please contact the administrator.')
+  }
+  return encryptSecret(apiKey, key, uid, CURRENT_VERSION)
 }
 
 async function saveApiKey(uid, apiKey) {
@@ -58,7 +61,7 @@ async function saveApiKey(uid, apiKey) {
   const now = FieldValue.serverTimestamp()
 
   await ref.set({
-    ...(await encryptForStorage(apiKey, uid)),
+    ...encryptForStorage(apiKey, uid),
     provider: 'gemini',
     keyEnding: apiKey.slice(-4),
     validatedAt: now,

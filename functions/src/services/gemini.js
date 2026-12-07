@@ -22,6 +22,7 @@ async function recordFailure({ uid, operation, model, context = {}, attempts = [
       safeMessage: failure?.safeMessage || null,
       attempts: attempts.map(attempt => ({
         attempt: attempt.attempt,
+        model: attempt.model || model,
         outcome: attempt.outcome,
         httpStatus: attempt.httpStatus || null,
         category: attempt.category,

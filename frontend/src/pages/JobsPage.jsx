@@ -1,7 +1,10 @@
+/**
+ * Jobs page: upload job descriptions (PDF), view them, close, reopen and delete jobs.
+ */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout.jsx'
-import { useAuth } from '../auth.jsx'
+import { useAuth } from '../authContext.js'
 import { firebaseErrorMessage } from '../services/errorMessages.js'
 import {
   ACCEPTED_JOB_FILE_TYPES,
@@ -16,6 +19,7 @@ import {
   validateJobFile,
 } from '../services/jobs.js'
 import { formatDate } from '../utils/format.js'
+import DialogCard from '../components/DialogCard.jsx'
 
 const STATUS_LABELS = {
   new: 'New',
@@ -68,7 +72,7 @@ function UploadJobModal({ userId, initialFile, onClose }) {
 
   return (
     <div className="modal" onMouseDown={event => event.target === event.currentTarget && !busy && onClose()}>
-      <section className="modal__card job-modal glass glass--strong" role="dialog" aria-modal="true" aria-labelledby="add-job-title">
+      <DialogCard className="modal__card job-modal glass glass--strong" aria-labelledby="add-job-title">
         <div className="modal__head">
           <div>
             <h3 id="add-job-title">Add a job</h3>
@@ -150,7 +154,7 @@ function UploadJobModal({ userId, initialFile, onClose }) {
             <button className="btn btn--primary" type="submit" disabled={busy}>{busy ? `Uploading ${progress}%` : 'Upload job'}</button>
           </div>
         </form>
-      </section>
+      </DialogCard>
     </div>
   )
 }
@@ -174,7 +178,7 @@ function ViewJobModal({ job, onClose }) {
 
   return (
     <div className="modal" onMouseDown={event => event.target === event.currentTarget && onClose()}>
-      <section className={`modal__card job-viewer${criteria.length === 0 ? ' job-viewer--without-criteria' : ''} glass glass--strong`} role="dialog" aria-modal="true" aria-labelledby="view-job-title">
+      <DialogCard className={`modal__card job-viewer${criteria.length === 0 ? ' job-viewer--without-criteria' : ''} glass glass--strong`} aria-labelledby="view-job-title">
         <div className="modal__head">
           <div>
             <h3 id="view-job-title">{job.title}</h3>
@@ -207,7 +211,7 @@ function ViewJobModal({ job, onClose }) {
           <button className="btn" type="button" onClick={onClose}>Close</button>
           {url && <a className="btn btn--primary" href={url} target="_blank" rel="noreferrer">Open original</a>}
         </div>
-      </section>
+      </DialogCard>
     </div>
   )
 }
@@ -239,7 +243,7 @@ function ManageJobModal({ job, stage, userId, onClose }) {
 
   return (
     <div className="modal" onMouseDown={event => event.target === event.currentTarget && !busy && onClose()}>
-      <section className="modal__card manage-job glass glass--strong" role="dialog" aria-modal="true" aria-labelledby="manage-job-title">
+      <DialogCard className="modal__card manage-job glass glass--strong" aria-labelledby="manage-job-title">
         <div className="modal__head">
           <div>
             <span className="eyebrow">Manage job</span>
@@ -271,11 +275,12 @@ function ManageJobModal({ job, stage, userId, onClose }) {
             </button>
           </div>
         </form>
-      </section>
+      </DialogCard>
     </div>
   )
 }
 
+/** Route /jobs. */
 export default function JobsPage() {
   const { user } = useAuth()
   const [searchParams] = useSearchParams()

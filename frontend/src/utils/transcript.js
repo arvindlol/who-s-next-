@@ -51,6 +51,7 @@ export function transcriptSpeakers(transcript, candidateName = '') {
   return labels.length ? labels : ['Interviewer', String(candidateName).split(/\s+/)[0] || 'Candidate']
 }
 
+/** Guesses a speaker label's role: 'interviewer', 'candidate', or 'other' when it is neither. */
 export function suggestedSpeakerRole(label, candidateName = '') {
   const normalized = label.toLowerCase()
   const nameParts = String(candidateName).toLowerCase().split(/\s+/).filter(Boolean)

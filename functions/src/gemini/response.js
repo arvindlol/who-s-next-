@@ -1,5 +1,9 @@
 'use strict'
 
+/**
+ * Turns a Gemini generateContent response into parsed JSON, with clear errors for blocked,
+ * truncated, empty or non-JSON answers.
+ */
 const { fail } = require('../lib/appError')
 
 const BLOCKED_FINISH_REASONS = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY'])

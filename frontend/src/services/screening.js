@@ -6,6 +6,7 @@ import { timestampMs } from '../utils/format.js'
 // A run that has not finished after this long is treated as abandoned (function timeout is 30 min).
 const STALE_RUN_MS = 35 * 60 * 1000
 
+/** Progress label and percentage for each stage the screening function reports. */
 export const SCREENING_STAGES = {
   preparing: { label: 'Preparing the job and candidate files', percent: 10 },
   reading: { label: 'Reading the PDF documents', percent: 30 },
@@ -50,6 +51,7 @@ export function newScreeningId() {
   return doc(collection(db, 'screeningReports')).id
 }
 
+/** Runs a screening; its progress is written to screeningReports/{reportId} while it runs. */
 export function runScreening({ reportId, jobId, candidateIds }) {
   return api.runScreening({ reportId, jobId, candidateIds })
 }

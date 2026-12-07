@@ -1,3 +1,15 @@
+/**
+ * Firebase initialisation for the web app.
+ *
+ * All project settings come from Vite env files, one per environment:
+ *   - `.env.development`  → `npm run dev`      (development project)
+ *   - `.env.production`   → `npm run build`    (production project; copy `.env.production.example`)
+ *   - `.env.emulators`    → `npm run dev:emulators` (local emulators, demo project)
+ * `vite.config.js` stops the dev server or build when a required value is missing, so the app
+ * can never silently talk to the wrong project.
+ *
+ * The web config is public by design; security comes from Auth, the security rules and App Check.
+ */
 import { initializeApp } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check'
 import { connectAuthEmulator, getAuth } from 'firebase/auth'
@@ -7,18 +19,17 @@ import { connectStorageEmulator, getStorage } from 'firebase/storage'
 
 const env = import.meta.env
 
-// The web config is public by design (security comes from Auth, App Check and the rules).
-// Override any value with VITE_FIREBASE_* variables — see frontend/.env.example.
 const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyCdnoO0CFsPj1l77koa5rW1JrnO5UoprjA',
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'interview-assistant-9afd8.firebaseapp.com',
-  projectId: env.VITE_FIREBASE_PROJECT_ID || 'interview-assistant-9afd8',
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'interview-assistant-9afd8.firebasestorage.app',
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '1033879546396',
-  appId: env.VITE_FIREBASE_APP_ID || '1:1033879546396:web:a7b54169a88be4000b4dd9',
+  apiKey: env.VITE_FIREBASE_API_KEY,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: env.VITE_FIREBASE_APP_ID,
 }
 
-export const FUNCTIONS_REGION = 'asia-south1'
+/** Region the Cloud Functions are deployed to; must match FUNCTIONS_REGION in functions/.env.<alias>. */
+export const FUNCTIONS_REGION = env.VITE_FUNCTIONS_REGION
 export const USE_EMULATORS = env.VITE_USE_EMULATORS === 'true'
 
 const app = initializeApp(firebaseConfig)
@@ -32,9 +43,13 @@ if (!USE_EMULATORS && env.VITE_APPCHECK_SITE_KEY) {
   })
 }
 
+/** Firebase Authentication instance. */
 export const auth = getAuth(app)
+/** Cloud Firestore instance. */
 export const db = getFirestore(app)
+/** Cloud Storage instance. */
 export const storage = getStorage(app)
+/** Cloud Functions instance for FUNCTIONS_REGION. */
 export const functions = getFunctions(app, FUNCTIONS_REGION)
 
 if (USE_EMULATORS) {

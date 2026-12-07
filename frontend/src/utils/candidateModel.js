@@ -1,7 +1,9 @@
 import { CLOSED_STAGES, normalizeStage } from '../constants/statuses.js'
 import { DAY_MS, timestampMs } from './format.js'
 
+/** Largest resume accepted (also enforced by storage.rules). */
 export const MAX_RESUME_BYTES = 10 * 1024 * 1024
+/** A candidate not updated for this long gets a "follow up" tag. */
 export const FOLLOW_UP_MS = 7 * DAY_MS
 
 /** Storage object path from a plain path or a Firebase download URL ('' when unknown). */
@@ -79,7 +81,6 @@ export function newCandidateFields(values) {
     skills: parseSkills(values.skills),
     status: 'Screening',
     additionalinformation: values.notes || '',
-    resumeUrl: '',
     resumeName: '',
     resumePath: '',
     ratingSum: 0,
@@ -87,6 +88,7 @@ export function newCandidateFields(values) {
   }
 }
 
+/** File name with only letters, digits, dots, dashes and underscores, at most 120 characters. */
 export function safeFileName(name) {
   return String(name || 'resume.pdf')
     .normalize('NFKD')
@@ -110,10 +112,12 @@ export function validateResumeFile(file) {
   return ''
 }
 
+/** Average feedback rating (0 when there is none). */
 export function averageRating(candidate) {
   return candidate.ratingCount > 0 ? candidate.ratingSum / candidate.ratingCount : 0
 }
 
+/** True when an open candidate has not been updated for FOLLOW_UP_MS. */
 export function isStale(candidate, now = Date.now()) {
   return !CLOSED_STAGES.includes(candidate.status) && now - candidate.updatedMs > FOLLOW_UP_MS
 }

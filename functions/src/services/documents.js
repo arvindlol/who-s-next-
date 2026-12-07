@@ -1,5 +1,9 @@
 'use strict'
 
+/**
+ * Loads the jobs, candidates and PDF files a function works on, checking that the caller owns
+ * them and that the files are real PDFs within the size limit.
+ */
 const { db, bucket, logger } = require('./firebase')
 const { fail, AppError } = require('../lib/appError')
 const { cleanText, uniqueTextItems } = require('../lib/text')

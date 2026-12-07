@@ -1,0 +1,19 @@
+{
+  "name": "shortlyst-emulator-tests",
+  "private": true,
+  "description": "Security-rules tests and an end-to-end test of the whole workflow, run against the local Firebase emulators.",
+  "scripts": {
+    "test": "npm run test:rules && npm run test:e2e",
+    "test:rules": "firebase emulators:exec --config ../firebase.json --only firestore,storage --project demo-shortlyst \"node --test rules/*.test.js\"",
+    "test:e2e": "node e2e/prepare.js && firebase emulators:exec --config ../firebase.json --only auth,firestore,storage,functions --project demo-shortlyst \"node --test --test-timeout=600000 e2e/*.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
+    "firebase-tools": "^15.37.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

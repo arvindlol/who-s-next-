@@ -1,3 +1,6 @@
+/**
+ * Jobs in Firestore and job descriptions in Storage: live lists, upload, close, reopen, delete.
+ */
 import {
   collection,
   deleteField,
@@ -14,7 +17,9 @@ import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage'
 import { db, storage } from '../firebase.js'
 import { api } from './api.js'
 
+/** Largest job description accepted (also enforced by storage.rules). */
 export const MAX_JOB_FILE_SIZE = 10 * 1024 * 1024
+/** `accept` value for the job description file input. */
 export const ACCEPTED_JOB_FILE_TYPES = '.pdf,application/pdf'
 
 function safeFilename(filename) {
@@ -25,6 +30,7 @@ function safeFilename(filename) {
     .slice(-150)
 }
 
+/** Problem with a chosen job description file, or '' when it can be uploaded. */
 export function validateJobFile(file) {
   if (!file) return 'Choose a job description file.'
   const isPdf = /\.pdf$/i.test(file.name) && (!file.type || file.type === 'application/pdf')
@@ -41,6 +47,7 @@ export function jobNeedsPdf(job) {
   return Boolean(name) && !name.endsWith('.pdf')
 }
 
+/** Live list of the user's jobs (deleted ones excluded), newest first. */
 export function subscribeToJobs(userId, onChange, onError) {
   return onSnapshot(
     query(collection(db, 'jobs'), where('ownerId', '==', userId), orderBy('createdAt', 'desc')),
@@ -71,6 +78,7 @@ export function subscribeToJobActivity(userId, onChange, onError) {
   return () => unsubscribers.forEach(unsubscribe => unsubscribe())
 }
 
+/** Marks a job as closed (hiring finished); it stays visible and can be reopened. */
 export function closeJob(jobId, userId) {
   return updateDoc(doc(db, 'jobs', jobId), {
     closedAt: serverTimestamp(),
@@ -80,6 +88,7 @@ export function closeJob(jobId, userId) {
   })
 }
 
+/** Reopens a closed job. */
 export function reopenJob(jobId) {
   return updateDoc(doc(db, 'jobs', jobId), {
     closedAt: deleteField(),
@@ -94,6 +103,10 @@ export function deleteJob(jobId) {
   return api.deleteJob({ jobId })
 }
 
+/**
+ * Creates a job and uploads its PDF. The job is "uploading" until the file is stored, then
+ * "ready" (or "failed"). `onProgress` receives 0–100. Resolves to the job ID.
+ */
 export async function createJob({ userId, title, file, additionalCriteria = [], onProgress }) {
   const jobRef = doc(collection(db, 'jobs'))
   const storagePath = `users/${userId}/jobs/${jobRef.id}/${safeFilename(file.name)}`
@@ -130,6 +143,7 @@ export async function createJob({ userId, title, file, additionalCriteria = [], 
   }
 }
 
+/** Download link for a job description, fetched when it is opened. */
 export function getJobFileUrl(storagePath) {
   return getDownloadURL(ref(storage, storagePath))
 }

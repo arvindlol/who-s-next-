@@ -1,33 +1,69 @@
+/**
+ * Interview workflow: callable wrappers (plan → approve → transcript → report → decision)
+ * and live Firestore subscriptions for interviews, transcripts and reports.
+ *
+ * Request field names here must match the backend validators in
+ * `functions/src/lib/validation.js` and the handlers in `functions/src/handlers/`.
+ */
 import { collection, doc, onSnapshot, orderBy, query, where } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { api } from './api.js'
 import { callableErrorMessage } from './errorMessages.js'
 import { timestampMs } from '../utils/format.js'
-import {
-  legacyDecisionLabel,
-  normalizeInterviewReportDocument,
-  normalizeTranscriptDocument,
-} from '../utils/interviewReport.js'
 
+/** Creates (or reuses) the interview workspace for a screened candidate. Resolves to `{ interviewId, created }`. */
 export const startInterviewPlan = (screeningId, candidateId) => api.startInterviewPlan({ screeningId, candidateId })
+
+/**
+ * Starts the next round after a round decided "Another interview", reusing its job, candidate and
+ * plan settings. Resolves to `{ interviewId, created }`; an existing next round is reused.
+ */
+export const startNextRound = previousInterviewId => api.startInterviewPlan({ previousInterviewId })
+
+/** Generates a new plan version; `replaceApproved` must be true to replace an approved plan. */
 export const generateInterviewPlan = (interviewId, configuration, replaceApproved = false) =>
   api.generateInterviewPlan({ interviewId, configuration, replaceApproved })
+
+/** Saves recruiter edits as a new plan version; `planVersion` is the version the edits were made on. */
 export const updateInterviewPlan = (interviewId, planVersion, sections, replaceApproved = false) =>
   api.updateInterviewPlan({ interviewId, planVersion, sections, replaceApproved })
+
+/** Approves exactly `planVersion`; fails if the plan changed in the meantime. */
 export const approveInterviewPlan = (interviewId, planVersion) => api.approveInterviewPlan({ interviewId, planVersion })
+
+/**
+ * Stores the interview transcript. Resolves to `{ interviewId, status, redactions: { emails, phones } }`.
+ *
+ * @param {object} input
+ * @param {string} input.interviewId
+ * @param {string} input.transcript Full transcript text (200–200,000 characters).
+ * @param {string} [input.notes] Recruiter notes, kept separate from transcript evidence.
+ * @param {boolean} [input.redactContacts] Remove emails and phone numbers before saving (default true).
+ */
 export const submitTranscript = ({ interviewId, transcript, notes, redactContacts }) => api.submitTranscript({
   interviewId,
   transcript,
   notes,
   redactContacts,
 })
+
+/** Evaluates the saved transcript against the approved plan. Resolves to `{ interviewId, status }`. */
 export const generateFinalReport = interviewId => api.generateFinalReport({ interviewId })
+
+/**
+ * Records the recruiter's hiring decision.
+ *
+ * @param {string} interviewId
+ * @param {'offer'|'another'|'reject'} decision Decision value (not its label).
+ * @param {string} reason Free-text reason, up to 2,000 characters.
+ */
 export const saveHiringDecision = (interviewId, decision, reason) => api.saveHiringDecision({
   interviewId,
   decision,
   reason,
 })
 
+/** User-facing message for an error thrown by one of the interview callables. */
 export function interviewErrorMessage(error, fallback = 'Could not complete this interview step. Please try again.') {
   return callableErrorMessage(error, fallback)
 }
@@ -70,28 +106,31 @@ export function latestInterviewsByCandidate(interviews) {
   return map
 }
 
+/** Live transcript of one interview (`null` when none has been saved). */
 export function subscribeToTranscript(interviewId, onChange, onError) {
   return onSnapshot(
     doc(db, 'interviewTranscripts', interviewId),
-    snapshot => onChange(snapshot.exists() ? normalizeTranscriptDocument(snapshot.data()) : null),
+    snapshot => onChange(snapshot.exists() ? snapshot.data() : null),
     onError,
   )
 }
 
+/** Live final report of one interview (`null` before it is generated). */
 export function subscribeToReport(interviewId, onChange, onError) {
   return onSnapshot(
     doc(db, 'interviewReports', interviewId),
     snapshot => onChange(snapshot.exists()
-      ? normalizeInterviewReportDocument({ id: snapshot.id, ...snapshot.data() })
+      ? { id: snapshot.id, ...snapshot.data() }
       : null),
     onError,
   )
 }
 
+/** Live list of the user's final reports, newest first. */
 export function subscribeToReports(uid, onChange, onError) {
   return onSnapshot(
     query(collection(db, 'interviewReports'), where('ownerId', '==', uid), orderBy('generatedAt', 'desc')),
-    snapshot => onChange(snapshot.docs.map(item => normalizeInterviewReportDocument({ id: item.id, ...item.data() }))),
+    snapshot => onChange(snapshot.docs.map(item => ({ id: item.id, ...item.data() }))),
     onError,
   )
 }

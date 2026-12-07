@@ -337,9 +337,14 @@ function buildReportTask({ interview, plan, transcript, notes }) {
   ].join('\n')
 }
 
-/** Appended to the task when the first response failed validation. */
+/**
+ * Appended to the task when the first response failed validation. A cut-off answer gets an extra
+ * instruction to be brief, because the same request would most likely be cut off again.
+ */
 function correctionNote(problem) {
+  const truncated = /cut off/i.test(problem)
   return `\n\nIMPORTANT: Your previous answer could not be used because: ${problem} Follow the requirements and the response schema exactly.`
+    + (truncated ? ' Keep every text field short (one or two sentences), and quotes to one short sentence, so the whole answer fits.' : '')
 }
 
 module.exports = {

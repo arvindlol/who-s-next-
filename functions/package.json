@@ -1,5 +1,5 @@
 {
-  "name": "whos-next-functions",
+  "name": "shortlyst-functions",
   "private": true,
   "main": "index.js",
   "engines": {
@@ -11,7 +11,7 @@
     "migrate": "node scripts/migrate-v2.js"
   },
   "dependencies": {
-    "firebase-admin": "^14.5.0",
+    "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.4.0"
   }
 }

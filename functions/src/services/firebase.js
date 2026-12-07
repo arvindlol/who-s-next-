@@ -1,5 +1,8 @@
 'use strict'
 
+/**
+ * Firebase Admin SDK set-up shared by all functions, plus small Firestore helpers.
+ */
 const { initializeApp, getApps } = require('firebase-admin/app')
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore')
 const { getStorage } = require('firebase-admin/storage')

@@ -1,0 +1,33 @@
+{
+  "displayName": "Shortlyst: function errors",
+  "documentation": {
+    "content": "More than 5 errors in Cloud Functions within 10 minutes.\n\n**Check:** Cloud Logging, filter `severity>=ERROR` on Cloud Run revisions. Errors with \"Unhandled error in \u2026\" are bugs; others name the step that failed. See the Operations Guide.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Shortlyst: function errors",
+      "conditionThreshold": {
+        "filter": "metric.type=\"logging.googleapis.com/user/shortlyst_function_errors\" AND resource.type=\"cloud_run_revision\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "600s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 5,
+        "duration": "0s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s"
+  },
+  "enabled": true
+}

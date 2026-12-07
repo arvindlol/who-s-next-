@@ -1,5 +1,9 @@
 'use strict'
 
+/**
+ * Callable functions for the interview plan: start a workspace (or the next round), generate a
+ * plan with Gemini, save recruiter edits as new versions, and approve a version.
+ */
 const { callable } = require('./callable')
 const { fail, AppError } = require('../lib/appError')
 const {
@@ -13,7 +17,7 @@ const { normalizeInterviewPlan, applyPlanEdits } = require('../lib/plan')
 const { generateWithValidationRetry } = require('../lib/validationRetry')
 const { INTERVIEW_STATUS } = require('../lib/statuses')
 const prompts = require('../lib/prompts')
-const { MODELS, USE_GEMINI_MOCK, PROMPT_VERSIONS } = require('../config')
+const { MODELS, FALLBACK_MODELS, USE_GEMINI_MOCK, PROMPT_VERSIONS, FUNCTION_TIMEOUTS } = require('../config')
 const { mockPlan } = require('../gemini/mock')
 const { db, FieldValue, logger } = require('../services/firebase')
 const { gemini, recordInvalidResponse } = require('../services/gemini')
@@ -21,8 +25,9 @@ const { ENCRYPTION_SECRET, getApiKey } = require('../services/keys')
 const { enforceRateLimit } = require('../services/rateLimit')
 const { loadOwnedJob, loadOwnedCandidates, downloadPdf } = require('../services/documents')
 const { recordCandidateEvent } = require('../services/candidateEvents')
+const { acquireGenerationLock, setGenerationStage, assertLockOwner, failGenerationLock } = require('../services/generationLock')
+const { isLockActive } = require('../lib/generationLock')
 
-const GENERATION_LOCK_MS = 15 * 60 * 1000
 const EDITABLE_STATUSES = new Set([INTERVIEW_STATUS.PLAN_NEEDED, INTERVIEW_STATUS.PLAN_READY, INTERVIEW_STATUS.PLAN_APPROVED])
 
 function suggestedSeniority(...values) {
@@ -49,6 +54,13 @@ async function loadOwnedInterview(uid, interviewId) {
   return { ref, interview: { id: interviewId, ...snapshot.data() } }
 }
 
+/** Refuses manual plan changes while a generated plan is about to replace the current one. */
+function assertNoPlanGeneration(interview) {
+  if (isLockActive(interview.planGeneration, Date.now())) {
+    fail('failed-precondition', 'A new plan is being generated for this interview. Wait for it to finish, then try again.')
+  }
+}
+
 /** Plans may change until a transcript is submitted; an approved plan only with explicit confirmation. */
 function assertPlanCanChange(interview, replaceApproved) {
   if (!EDITABLE_STATUSES.has(interview.status || INTERVIEW_STATUS.PLAN_NEEDED)) {
@@ -60,9 +72,119 @@ function assertPlanCanChange(interview, replaceApproved) {
 }
 
 // ---------------------------------------------------------------------------
-// startInterviewPlan — creates (or reuses) the interview workspace for a screened candidate
+// startInterviewPlan — creates (or reuses) the interview workspace for a candidate
 // ---------------------------------------------------------------------------
+
+/** All rounds for one candidate and job, newest round first. */
+async function loadRounds(uid, jobId, candidateId) {
+  const snapshot = await db.collection('interviews')
+    .where('ownerId', '==', uid)
+    .where('candidateId', '==', candidateId)
+    .get()
+  return snapshot.docs
+    .filter(doc => doc.get('jobId') === jobId)
+    .sort((first, second) => (second.get('round') || 1) - (first.get('round') || 1))
+}
+
+/** True when the round's recorded decision asks for a further interview. */
+function wantsAnotherRound(roundSnapshot) {
+  return roundSnapshot?.get('status') === INTERVIEW_STATUS.DECIDED && roundSnapshot.get('decision') === 'another'
+}
+
+/**
+ * Creates the interview document for `round` unless it already exists (deterministic ID, so two
+ * clicks create one round). Returns `{ interviewId, created }`.
+ */
+async function createRound(uid, { job, candidate, round, screening, settings }) {
+  const interviewId = interviewDocumentId(uid, job.id, candidate.id, round)
+  const ref = db.collection('interviews').doc(interviewId)
+
+  const created = await db.runTransaction(async transaction => {
+    const snapshot = await transaction.get(ref)
+    if (snapshot.exists) {
+      if (snapshot.get('ownerId') !== uid) fail('permission-denied', 'This interview is unavailable.')
+      return false
+    }
+    transaction.create(ref, {
+      schemaVersion: 2,
+      ownerId: uid,
+      candidateId: candidate.id,
+      candidateName: candidate.name || 'Unnamed candidate',
+      role: candidate.role || job.title,
+      jobId: job.id,
+      jobTitle: job.title,
+      round,
+      screeningReportId: screening.reportId || null,
+      screeningScore: Number(screening.score || 0),
+      screeningRecommendation: screening.recommendation || '',
+      status: INTERVIEW_STATUS.PLAN_NEEDED,
+      currentStep: 1,
+      settings,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+    return true
+  })
+
+  if (created) {
+    await recordCandidateEvent(uid, candidate.id, {
+      event: 'advanced_to_interview',
+      text: `Advanced to interview for ${job.title}${round > 1 ? ` (round ${round})` : ''}.`,
+    })
+  }
+  return { interviewId, created }
+}
+
+/** Starts the round after `previousInterviewId`, reusing its job, candidate, screening and settings. */
+async function startNextRound(uid, previousInterviewId) {
+  const previousRef = db.collection('interviews').doc(previousInterviewId)
+  const previous = await previousRef.get()
+  if (!previous.exists || previous.get('ownerId') !== uid) fail('permission-denied', 'This interview is unavailable.')
+  if (!wantsAnotherRound(previous)) {
+    fail('failed-precondition', 'Record the decision “Another interview” before planning the next round.')
+  }
+
+  const jobId = requireDocumentId(previous.get('jobId'), 'job ID')
+  const candidateId = requireDocumentId(previous.get('candidateId'), 'candidate ID')
+  const [job, [candidate], rounds] = await Promise.all([
+    loadOwnedJob(uid, jobId, { requireReady: false }),
+    loadOwnedCandidates(uid, [candidateId], { requireResume: false }),
+    loadRounds(uid, jobId, candidateId),
+  ])
+
+  // A later round already exists (second click, or another tab): open it instead of creating one.
+  const latest = rounds[0]
+  if (latest && latest.id !== previousInterviewId) return { interviewId: latest.id, created: false }
+
+  return createRound(uid, {
+    job,
+    candidate,
+    round: (previous.get('round') || 1) + 1,
+    screening: {
+      reportId: previous.get('screeningReportId'),
+      score: previous.get('screeningScore'),
+      recommendation: previous.get('screeningRecommendation'),
+    },
+    settings: { ...previous.get('settings'), additionalInstructions: '' },
+  })
+}
+
+/**
+ * Opens the interview workspace for a candidate, creating it when needed.
+ *
+ * Input, one of:
+ *   - `{ screeningId, candidateId }` — from a screening report. Reuses the candidate's current round
+ *     for that job, or starts the next round when the latest one was decided "Another interview".
+ *   - `{ previousInterviewId }` — "Plan next round" on a report decided "Another interview".
+ * Returns `{ interviewId, created }`.
+ *
+ * @throws {HttpsError} invalid-argument | permission-denied | failed-precondition
+ */
 const startInterviewPlan = callable('startInterviewPlan', {}, async (data, { uid }) => {
+  if (data.previousInterviewId !== undefined) {
+    return startNextRound(uid, requireDocumentId(data.previousInterviewId, 'interview ID'))
+  }
+
   const screeningId = requireDocumentId(data.screeningId, 'screening report ID')
   const candidateId = requireDocumentId(data.candidateId, 'candidate ID')
 
@@ -77,25 +199,14 @@ const startInterviewPlan = callable('startInterviewPlan', {}, async (data, { uid
   if (!result) fail('failed-precondition', 'This candidate is not part of the screening report.')
 
   const jobId = requireDocumentId(screening.jobId, 'job ID')
-  const [job, [candidate]] = await Promise.all([
+  const [job, [candidate], rounds] = await Promise.all([
     loadOwnedJob(uid, jobId, { requireReady: false }),
     loadOwnedCandidates(uid, [candidateId], { requireResume: false }),
+    loadRounds(uid, jobId, candidateId),
   ])
-
-  const existing = await db.collection('interviews')
-    .where('ownerId', '==', uid)
-    .where('candidateId', '==', candidateId)
-    .get()
-  const rounds = existing.docs
-    .filter(doc => doc.get('jobId') === jobId)
-    .sort((first, second) => (second.get('round') || 1) - (first.get('round') || 1))
   const latest = rounds[0]
 
-  const anotherRoundRequested = latest
-    && latest.get('status') === INTERVIEW_STATUS.DECIDED
-    && latest.get('decision') === 'another'
-
-  if (latest && !anotherRoundRequested) {
+  if (latest && !wantsAnotherRound(latest)) {
     // Keep the workspace linked to the newest screening while the plan is still being prepared.
     const status = latest.get('status')
     if ((status === INTERVIEW_STATUS.PLAN_NEEDED || status === INTERVIEW_STATUS.PLAN_READY)
@@ -110,58 +221,36 @@ const startInterviewPlan = callable('startInterviewPlan', {}, async (data, { uid
     return { interviewId: latest.id, created: false }
   }
 
-  const round = latest ? (latest.get('round') || 1) + 1 : 1
-  const interviewId = interviewDocumentId(uid, jobId, candidateId, round)
-  const ref = db.collection('interviews').doc(interviewId)
-
-  const created = await db.runTransaction(async transaction => {
-    const snapshot = await transaction.get(ref)
-    if (snapshot.exists) {
-      if (snapshot.get('ownerId') !== uid) fail('permission-denied', 'This interview is unavailable.')
-      return false
-    }
-    transaction.create(ref, {
-      schemaVersion: 2,
-      ownerId: uid,
-      candidateId,
-      candidateName: candidate.name || result.candidateName || 'Unnamed candidate',
-      role: candidate.role || job.title,
-      jobId,
-      jobTitle: job.title,
-      round,
-      screeningReportId: screeningId,
-      screeningScore: Number(result.matchScore || 0),
-      screeningRecommendation: result.recommendation || '',
-      status: INTERVIEW_STATUS.PLAN_NEEDED,
-      currentStep: 1,
-      settings: {
-        lengthMinutes: 45,
-        seniority: suggestedSeniority(job.title, candidate.role),
-        questionTypes: ['role_skill', 'situational', 'behavioural'],
-        topics: suggestedTopics(job, candidate, result),
-        additionalInstructions: '',
-      },
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    })
-    return true
+  return createRound(uid, {
+    job,
+    candidate: { ...candidate, name: candidate.name || result.candidateName },
+    round: latest ? (latest.get('round') || 1) + 1 : 1,
+    screening: { reportId: screeningId, score: result.matchScore, recommendation: result.recommendation },
+    settings: {
+      lengthMinutes: 45,
+      seniority: suggestedSeniority(job.title, candidate.role),
+      questionTypes: ['role_skill', 'situational', 'behavioural'],
+      topics: suggestedTopics(job, candidate, result),
+      additionalInstructions: '',
+    },
   })
-
-  if (created) {
-    await recordCandidateEvent(uid, candidateId, {
-      event: 'advanced_to_interview',
-      text: `Advanced to interview for ${job.title}${round > 1 ? ` (round ${round})` : ''}.`,
-    })
-  }
-
-  return { interviewId, created }
 })
 
 // ---------------------------------------------------------------------------
 // generateInterviewPlan
 // ---------------------------------------------------------------------------
+/**
+ * Generates a new interview plan version from the job description, resume and screening result.
+ *
+ * Input: `{ interviewId, configuration, replaceApproved? }`. Returns `{ interviewId, planVersion, status }`.
+ * Only one run per interview at a time (`planGeneration` lock); progress is written to
+ * `planGeneration.stage` (preparing → reading → generating).
+ *
+ * @throws {HttpsError} invalid-argument | permission-denied | failed-precondition | resource-exhausted |
+ *   aborted | any Gemini error from gemini/errors.js
+ */
 const generateInterviewPlan = callable('generateInterviewPlan', {
-  timeoutSeconds: 900,
+  timeoutSeconds: FUNCTION_TIMEOUTS.interviewPlan,
   memory: '512MiB',
   secrets: [ENCRYPTION_SECRET],
 }, async (data, { uid }) => {
@@ -171,26 +260,24 @@ const generateInterviewPlan = callable('generateInterviewPlan', {
 
   const { ref, interview } = await loadOwnedInterview(uid, interviewId)
   assertPlanCanChange(interview, replaceApproved)
-  await enforceRateLimit(uid, 'interviewPlan')
 
-  // Lock so two clicks (or two tabs) cannot generate competing versions.
-  await db.runTransaction(async transaction => {
-    const snapshot = await transaction.get(ref)
-    const generation = snapshot.get('planGeneration')
-    const startedAt = generation?.startedAt?.toMillis?.() || 0
-    if (generation?.status === 'running' && Date.now() - startedAt < GENERATION_LOCK_MS) {
-      fail('failed-precondition', 'A plan is already being generated for this interview. Please wait for it to finish.')
-    }
-    transaction.update(ref, {
-      planGeneration: { status: 'running', stage: 'preparing', startedAt: FieldValue.serverTimestamp() },
-    })
+  // Lock so two clicks (or two tabs) cannot generate competing versions. The lock is taken before
+  // the rate limit is counted, so a refused double click does not use quota.
+  const runId = await acquireGenerationLock(ref, 'planGeneration', {
+    timeoutSeconds: FUNCTION_TIMEOUTS.interviewPlan,
+    busyMessage: 'A plan is already being generated for this interview. Please wait for it to finish.',
+    check: current => assertPlanCanChange(current, replaceApproved),
   })
 
-  const setStage = stage => ref.update({ 'planGeneration.stage': stage }).catch(() => {})
+  const setStage = stage => setGenerationStage(ref, 'planGeneration', runId, stage)
   let cleanup = async () => {}
   const model = MODELS.interview
+  // The model that actually answered; differs from `model` when a fallback was used.
+  let modelUsed = model
 
   try {
+    await enforceRateLimit(uid, 'interviewPlan')
+
     const screeningSnapshot = interview.screeningReportId
       ? await db.collection('screeningReports').doc(interview.screeningReportId).get()
       : null
@@ -231,6 +318,8 @@ const generateInterviewPlan = callable('generateInterviewPlan', {
         : gemini.generateJson({
           apiKey,
           model,
+          fallbackModels: FALLBACK_MODELS.interview,
+          onModelUsed: used => { modelUsed = used },
           systemInstruction: prompts.PLAN_SYSTEM_INSTRUCTION,
           parts: [{ text: task + correction }, ...pdf.parts],
           schema: prompts.PLAN_SCHEMA,
@@ -241,15 +330,16 @@ const generateInterviewPlan = callable('generateInterviewPlan', {
         })),
       normalize: raw => normalizeInterviewPlan(raw, configuration, { candidateName: interview.candidateName }),
       buildCorrection: prompts.correctionNote,
-      onInvalid: (error, attempt) => recordInvalidResponse({ uid, operation: 'interview_plan', model, context, message: error.message, attempt }),
+      onInvalid: (error, attempt) => recordInvalidResponse({ uid, operation: 'interview_plan', model: modelUsed, context, message: error.message, attempt }),
     })
 
-    const plan = { ...generated, provider: 'gemini', model, promptVersion: PROMPT_VERSIONS.interviewPlan, edited: false }
+    const plan = { ...generated, provider: 'gemini', model: modelUsed, promptVersion: PROMPT_VERSIONS.interviewPlan, edited: false }
 
     const planVersion = await db.runTransaction(async transaction => {
       const snapshot = await transaction.get(ref)
       const current = snapshot.data()
-      // Re-check: the status may have moved on (e.g. transcript added) while Gemini was working.
+      // Re-check: the lock may have been replaced, or the status moved on, while Gemini was working.
+      assertLockOwner(current.planGeneration, runId)
       assertPlanCanChange(current, replaceApproved)
       const nextVersion = Number(current.planVersion || 0) + 1
       transaction.update(ref, {
@@ -270,13 +360,7 @@ const generateInterviewPlan = callable('generateInterviewPlan', {
 
     return { interviewId, planVersion, status: INTERVIEW_STATUS.PLAN_READY }
   } catch (error) {
-    await ref.update({
-      planGeneration: {
-        status: 'failed',
-        message: error instanceof AppError ? error.message : 'The plan could not be generated.',
-        finishedAt: FieldValue.serverTimestamp(),
-      },
-    }).catch(() => {})
+    await failGenerationLock(ref, 'planGeneration', runId, error, 'The plan could not be generated.')
     if (!(error instanceof AppError)) logger.error('Plan generation failed unexpectedly.', { uid, interviewId, error: error?.message?.slice(0, 300) })
     throw error
   } finally {
@@ -298,6 +382,7 @@ const updateInterviewPlan = callable('updateInterviewPlan', {}, async (data, { u
     if (!snapshot.exists || snapshot.get('ownerId') !== uid) fail('permission-denied', 'This interview is unavailable.')
     const interview = snapshot.data()
     assertPlanCanChange(interview, replaceApproved)
+    assertNoPlanGeneration(interview)
 
     if (Number(interview.planVersion || 0) !== planVersion) {
       fail('failed-precondition', 'This plan changed since you opened it. Reload the page and apply your edits again.')
@@ -324,7 +409,13 @@ const updateInterviewPlan = callable('updateInterviewPlan', {}, async (data, { u
       updatedAt: FieldValue.serverTimestamp(),
     })
 
-    return { interviewId, planVersion: nextVersion, status: INTERVIEW_STATUS.PLAN_READY, allTopicsCovered: updatedPlan.allTopicsCovered }
+    return {
+      interviewId,
+      planVersion: nextVersion,
+      status: INTERVIEW_STATUS.PLAN_READY,
+      allTopicsCovered: updatedPlan.allTopicsCovered,
+      totalMinutes: updatedPlan.totalMinutes,
+    }
   })
 })
 
@@ -340,6 +431,7 @@ const approveInterviewPlan = callable('approveInterviewPlan', {}, async (data, {
     const snapshot = await transaction.get(ref)
     if (!snapshot.exists || snapshot.get('ownerId') !== uid) fail('permission-denied', 'This interview is unavailable.')
     const interview = snapshot.data()
+    assertNoPlanGeneration(interview)
 
     const hasQuestions = (interview.plan?.sections || []).some(section => (section.questions || []).length > 0)
     if (!hasQuestions) fail('failed-precondition', 'Generate an interview plan before approving it.')

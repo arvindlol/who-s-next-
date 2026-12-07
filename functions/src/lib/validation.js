@@ -1,5 +1,9 @@
 'use strict'
 
+/**
+ * Validation of callable inputs. Every function returns cleaned values or throws an AppError
+ * with code 'invalid-argument' and a message the web app can show as it is.
+ */
 const { fail } = require('./appError')
 const { cleanMultilineText, uniqueTextItems } = require('./text')
 const { DECISIONS } = require('./statuses')

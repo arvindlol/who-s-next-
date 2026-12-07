@@ -1,5 +1,8 @@
 'use strict'
 
+/**
+ * Per-user hourly limits on the costly operations (Gemini calls), stored in `rateLimits`.
+ */
 const { db, FieldValue, Timestamp } = require('./firebase')
 const { applyRateLimit } = require('../lib/rateLimit')
 const { fail } = require('../lib/appError')

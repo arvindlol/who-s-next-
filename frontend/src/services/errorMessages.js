@@ -10,12 +10,17 @@ const SAFE_SERVER_CODES = new Set([
   'deadline-exceeded',
   'data-loss',
   'already-exists',
+  'aborted',
   'internal',
   'not-found',
 ])
 
 const GENERIC_MESSAGES = /^(internal|not[\s_-]?found|unavailable|deadline[\s_-]?exceeded)$/i
 
+/**
+ * User-facing message for an error from a callable function: the server's own message for
+ * codes whose messages are written for users, otherwise `fallback`.
+ */
 export function callableErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
   const code = String(error?.code || '').replace(/^functions\//, '')
   const message = typeof error?.message === 'string' ? error.message.trim() : ''
@@ -34,6 +39,7 @@ export function callableErrorMessage(error, fallback = 'Something went wrong. Pl
   return fallback
 }
 
+/** User-facing message for a Firestore, Storage or callable error. */
 export function firebaseErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
   switch (error?.code) {
     case 'permission-denied':
