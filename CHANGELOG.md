@@ -12,9 +12,14 @@
 - Some valid candidate edits were refused with "permission denied": the candidate update rule ran its field checks twice and exceeded Firestore's limit of 1,000 expressions per request. The checks now run once, with the same meaning.
 - After clicking the link in the verification email, AI features kept saying the email was not verified until the recruiter chose "I've verified" or the session renewed itself. The app now re-checks when the tab regains focus, and a call refused only for verification refreshes the sign-in token and is retried once.
 - The Overview showed 0 for every number when one count failed (for example a missing index); each number now loads on its own and shows "—" when it cannot be loaded.
+- Jobs: the PDF job-description preview was blocked by the page's security policy; Firebase Storage is now allowed in frames.
+- Candidates: the stage dropdown showed its options as white text on white.
+- Jobs → "Screen candidates" now opens New screening on the Candidates step for that job, even when the jobs are still loading.
+- New screening says up front when a Gemini API key is missing or the email is unverified, with links to Profile, instead of failing after "Start screening".
 - The end-to-end test kept its Firebase connections open after the last step, so the test runner waited for its timeout and reported a failure although every step passed.
 
 ### Added
+- Profile: "Change email" sends a confirmation link to the new address; the account switches once it is opened.
 - Profile: an "Email verification" section with the current status, "Check again" and "Resend link".
 - Candidates: "Sample CSV" downloads a file with the columns that "Import CSV" understands.
 - Interview plan review: "Download (Word)" and "Print / PDF" produce an interviewer's sheet with answer guides and space for notes.
@@ -24,6 +29,7 @@
 - `frontend/.env.production` is ignored by git.
 
 ### Deployment
+- Deploy hosting for the new frame policy (`firebase deploy --only hosting`), and on Render re-sync the blueprint headers.
 - Deploy the Firestore rules (`firebase deploy --only firestore:rules`) for the candidate rule fix.
 - Rename: in a project where `ops/setup-operations.sh` already ran, run it again to create the `shortlyst_*` metrics and alerts, then delete the old `whos_next_*` log metrics and their alert policies in Cloud Monitoring. Transcript drafts typed but not yet saved in a browser before this release are not restored.
 - Projects set up before 0.3.0 need the indexes in `firestore.indexes.json` (`firebase deploy --only firestore:indexes`); without them the Overview and Reports pages cannot load.

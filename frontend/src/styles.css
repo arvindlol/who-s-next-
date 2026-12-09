@@ -1257,6 +1257,8 @@ button { cursor: pointer; }
 .selection-row small { overflow: hidden; color: var(--ink-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .selection-empty { padding: 18px; color: var(--ink-2); border: 1px dashed var(--glass-line-hi); border-radius: var(--radius-md); font-size: 13px; text-align: center; }
 .new-screening__error { min-height: 18px; color: var(--danger); font-size: 12px; }
+.workflow-notice.new-screening__setup { margin: 14px 0 0; border-color: rgba(224, 168, 0, 0.45); background: var(--warn-soft); }
+.new-screening__setup a { color: var(--navy); font-weight: 650; text-decoration: underline; }
 .new-screening__actions { width: 100%; }
 .new-screening__back { margin-right: auto; }
 .screening-progress { padding: 14px; border: 1px solid rgba(31, 78, 133, 0.28); border-radius: var(--radius-md); background: rgba(31, 78, 133, 0.07); }

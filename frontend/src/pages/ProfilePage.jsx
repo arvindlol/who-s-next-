@@ -1,8 +1,8 @@
 /**
- * Profile page: account details, password change, Gemini API key and account deletion.
+ * Profile page: account details, email and password change, Gemini API key and account deletion.
  */
 import { useEffect, useState } from 'react'
-import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth'
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, verifyBeforeUpdateEmail } from 'firebase/auth'
 import AppLayout from '../components/AppLayout.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
 import { useAuth } from '../authContext.js'
@@ -75,6 +75,75 @@ function ChangePasswordModal({ user, onClose, onSuccess }) {
           <div className="modal__actions">
             <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn--primary" disabled={busy}>{busy ? 'One moment…' : 'Change password'}</button>
+          </div>
+        </form>
+      </DialogCard>
+    </div>
+  )
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Message for a Firebase Auth error when changing the email address. */
+function emailChangeErrorMessage(code) {
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'That email address doesn’t look right.'
+    case 'auth/email-already-in-use':
+      return 'Another account already uses that email address.'
+    case 'auth/requires-recent-login':
+      return 'Please log out, log in again and retry.'
+    case 'auth/operation-not-allowed':
+      return 'Email changes are turned off for this app. Ask the app owner to allow them in Firebase Authentication.'
+    default:
+      return passwordErrorMessage(code, 'password')
+  }
+}
+
+/**
+ * Email change. Firebase sends a confirmation link to the new address; the account switches to it
+ * only once that link is opened, so a typo here cannot lock the user out.
+ */
+function ChangeEmailModal({ user, onClose, onSuccess }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async event => {
+    event.preventDefault()
+    setError('')
+    const next = email.trim()
+    if (!EMAIL_PATTERN.test(next)) return setError('Enter a valid email address.')
+    if (next.toLowerCase() === String(user.email || '').toLowerCase()) return setError('That is already your email address.')
+    if (!password) return setError('Enter your password to confirm.')
+
+    setBusy(true)
+    try {
+      await reauthenticateWithCredential(user.raw, EmailAuthProvider.credential(user.email, password))
+      await verifyBeforeUpdateEmail(user.raw, next)
+      onSuccess(`We sent a confirmation link to ${next}. Open it to switch your account to this address, then log in again with it.`)
+    } catch (err) {
+      setError(emailChangeErrorMessage(err?.code))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal" onMouseDown={event => event.target === event.currentTarget && !busy && onClose()}>
+      <DialogCard as="div" className="modal__card glass glass--strong" aria-labelledby="change-email-title">
+        <h3 id="change-email-title">Change email address</h3>
+        <p>Current address: <b>{user.email}</b>. We’ll send a link to the new address; your account switches over once you open it.</p>
+        <form className="auth__form" onSubmit={submit} noValidate>
+          <div className="field">
+            <label htmlFor="new-email">New email address</label>
+            <input id="new-email" type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" />
+          </div>
+          <PasswordInput id="email-password" label="Your password" revealLabel="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" />
+          <div className="field"><span className="hint" role="alert">{error}</span></div>
+          <div className="modal__actions">
+            <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="submit" className="btn btn--primary" disabled={busy}>{busy ? 'Sending…' : 'Send confirmation link'}</button>
           </div>
         </form>
       </DialogCard>
@@ -299,7 +368,10 @@ export default function ProfilePage() {
           <section className="profile__section">
             <h3>Personal information</h3>
             <div className="profile__field"><label>Full name</label><div className="profile__value">{user.name}</div></div>
-            <div className="profile__field"><label>Email address</label><div className="profile__value">{user.email}</div></div>
+            <div className="profile__password-row">
+              <div className="profile__field" style={{ flex: 1 }}><label>Email address</label><div className="profile__value">{user.email}</div></div>
+              <button className="btn" onClick={() => { setNotice(''); setModal('email') }}>Change email</button>
+            </div>
           </section>
 
           <EmailVerificationSection />
@@ -401,6 +473,16 @@ export default function ProfilePage() {
 
       {modal === 'password' && (
         <ChangePasswordModal
+          user={user}
+          onClose={() => setModal('')}
+          onSuccess={message => {
+            setModal('')
+            setNotice(message)
+          }}
+        />
+      )}
+      {modal === 'email' && (
+        <ChangeEmailModal
           user={user}
           onClose={() => setModal('')}
           onSuccess={message => {

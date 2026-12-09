@@ -8,6 +8,7 @@ import AppLayout from '../components/AppLayout.jsx'
 import ScreeningReportView from '../components/ScreeningReportView.jsx'
 import { useAuth } from '../authContext.js'
 import { subscribeToCandidates } from '../services/candidates.js'
+import { api } from '../services/api.js'
 import { callableErrorMessage } from '../services/errorMessages.js'
 import {
   interviewErrorMessage,
@@ -210,6 +211,20 @@ function NewScreeningModal({ jobs, candidates, candidatesLoading, candidatesErro
   const [running, setRunning] = useState(false)
   const [startedAt, setStartedAt] = useState(0)
   const [elapsed, setElapsed] = useState(0)
+  const { user } = useAuth()
+  const [keyState, setKeyState] = useState('checking')
+
+  // Screening needs a saved Gemini key and a verified email; say so before the user picks anything.
+  useEffect(() => {
+    let active = true
+    api.geminiKey({ action: 'status' })
+      .then(result => { if (active) setKeyState(result?.connected ? 'ready' : 'missing') })
+      .catch(() => { if (active) setKeyState('unknown') })
+    return () => { active = false }
+  }, [])
+
+  const emailVerified = Boolean(user?.emailVerified)
+  const blocked = keyState === 'missing' || !emailVerified
 
   useEffect(() => {
     if (!running) return undefined
@@ -312,6 +327,16 @@ function NewScreeningModal({ jobs, candidates, candidatesLoading, candidatesErro
             </div>
           )}
 
+          {blocked && !running && (
+            <div className="workflow-notice new-screening__setup" role="status">
+              <b>Finish setup to run a screening</b>
+              <span>
+                {keyState === 'missing' && <>Add your Gemini API key in <Link to="/profile">Profile</Link>. </>}
+                {!emailVerified && <>Verify your email address{user?.email ? ` (${user.email})` : ''}. Wrong address? Change it in <Link to="/profile">Profile</Link>.</>}
+              </span>
+            </div>
+          )}
+
           <span className="hint new-screening__error" role="alert">{error}</span>
 
           <div className="modal__actions new-screening__actions">
@@ -323,7 +348,7 @@ function NewScreeningModal({ jobs, candidates, candidatesLoading, candidatesErro
             ) : running ? (
               <button className="btn" type="button" onClick={onClose}>Run in background</button>
             ) : (
-              <button className="btn btn--primary" type="submit" disabled={candidateIds.length < MIN_CANDIDATES}>
+              <button className="btn btn--primary" type="submit" disabled={blocked || candidateIds.length < MIN_CANDIDATES}>
                 {`Start screening (${candidateIds.length})`}
               </button>
             )}
@@ -343,6 +368,7 @@ export default function ScreeningPage() {
   const [screeningsLoading, setScreeningsLoading] = useState(true)
   const [screeningsError, setScreeningsError] = useState('')
   const [jobs, setJobs] = useState([])
+  const [jobsLoaded, setJobsLoaded] = useState(false)
   const [candidates, setCandidates] = useState([])
   const [candidatesLoading, setCandidatesLoading] = useState(true)
   const [candidatesError, setCandidatesError] = useState('')
@@ -362,8 +388,14 @@ export default function ScreeningPage() {
     if (!user?.uid) return undefined
     return subscribeToJobs(
       user.uid,
-      next => setJobs(next.filter(job => job.status === 'ready' && !job.closedAt && !jobNeedsPdf(job))),
-      error => console.error('Could not load jobs:', error),
+      next => {
+        setJobs(next.filter(job => job.status === 'ready' && !job.closedAt && !jobNeedsPdf(job)))
+        setJobsLoaded(true)
+      },
+      error => {
+        console.error('Could not load jobs:', error)
+        setJobsLoaded(true)
+      },
     )
   }, [user?.uid])
 
@@ -492,7 +524,7 @@ export default function ScreeningPage() {
         </div>
       </section>
 
-      {showNew && (
+      {showNew && (jobsLoaded || !requestedJobId) && (
         <NewScreeningModal
           jobs={jobs}
           candidates={candidates}
